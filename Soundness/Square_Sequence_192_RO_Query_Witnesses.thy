@@ -1,4 +1,4 @@
-(*  Title:      Stark/Square_Sequence_192_RO_Query_Witnesses.thy
+(*  Title:      Square_Sequence_192_RO_Query_Witnesses.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
@@ -47,26 +47,26 @@ interpretation p: prover combine field_generator_192 field_generator_192 64 1024
   by unfold_locales simp
 
 lemma square_ro_header_terminal_value:
-  assumes prefix: "Some ((fr,trs,tbs,tf,as),h)\<in>set_dist
-    (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) u)"
+  assumes prefix: "Some ((fr,trs,tbs,tf,as),h)\<in>set_pmf
+    ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) u)"
   shows "tf=hd (square_ro_trace_layer a tbs)"
   using prefix unfolding s.ro_header_prefix_def
   by (auto simp: square_ro_commitment_callbacks_def square_ro_header_callbacks_def
     simp del: s.ro_staged_trace_fri_program.simps
-    elim!: s.set_dist_bindE split: prod.splits)
+    elim!: set_pmf_bindE split: prod.splits)
 
 lemma square_ro_query_round_commitment_data:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
   shows "length tbs=10 \<and>
     length cbs=ceil_log (stark_mod_ring_decode
       (stark_mod_ring_encode (degree (s.cp as p.f_powers)) :: field_192)+1) \<and>
     tf=hd (square_ro_trace_layer a tbs) \<and>
     cv=hd (square_ro_composition_layer a z as cbs)"
 proof -
-  obtain h where header: "Some ((fr,trs,tbs,tf,as),h)\<in>set_dist
-    (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+  obtain h where header: "Some ((fr,trs,tbs,tf,as),h)\<in>set_pmf
+    ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     using square_ro_commitment_header_embedding[OF prefix] by blast
   show ?thesis
     using square_ro_header_authenticated[OF header]
@@ -77,10 +77,10 @@ qed
 
 lemma square_ro_actual_opening_witnesses:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>u"
-    and out: "Some (chunk,t)\<in>set_dist (execute (square_ro_query_opening a z raw) u)"
+    and out: "Some (chunk,t)\<in>set_pmf ((square_ro_query_opening a z raw) u)"
   obtains tree tp cps where
     "u\<le>t"
     "protocol_created_tree (square_ro_trace_layer a []) tree t"
@@ -97,7 +97,7 @@ lemma square_ro_actual_opening_witnesses:
       List.concat (s.honest_fri_chunks tp (s.index (stark_mod_ring_decode raw))) @
       List.concat (s.honest_fri_chunks cps (s.index (stark_mod_ring_decode raw)))"
 proof -
-  have bout: "Some (chunk,t)\<in>set_dist (execute (square_ro_opening_body a z tbs as cbs raw) u)"
+  have bout: "Some (chunk,t)\<in>set_pmf ((square_ro_opening_body a z tbs as cbs raw) u)"
     by (rule s.wp_equality_support[OF square_ro_query_opening_reconstruction[OF prefix ext] out])
   obtain tree tp cps where ut: "u\<le>t"
     and base: "protocol_created_tree (square_ro_trace_layer a []) tree t"

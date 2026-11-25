@@ -1,4 +1,4 @@
-(*  Title:      Stark/Square_Sequence_192_RO_Openings.thy
+(*  Title:      Square_Sequence_192_RO_Openings.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
@@ -57,8 +57,8 @@ lemma square_ro_commitment_hash_only:
     square_ro_composition_final_hash_only s.hash_only_ro.Pure)
 
 lemma square_ro_committed_data_reconstruction:
-  assumes out: "Some (((fr,rs,bs,tf,as),dg,crs,cbs,cv),sent) \<in> set_dist
-    (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+  assumes out: "Some (((fr,rs,bs,tf,as),dg,crs,cbs,cv),sent) \<in> set_pmf
+    ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent \<le> u"
   shows "wp square_ro_committed_data Q u =
     Q (Some (((fr,rs,bs,tf,as),dg,crs,cbs,cv),u))"
@@ -208,12 +208,12 @@ lemma square_ro_query_opening_controlled:
 
 lemma square_ro_query_opening_no_failure:
   assumes "z=a^(2^1023)"
-  shows "None\<notin>dom (dist (execute (square_ro_query_opening raw) u))"
+  shows "None\<notin>set_pmf ((square_ro_query_opening raw) u)"
   by (rule s.hash_only_ro_no_failure[OF square_ro_query_opening_hash_only[OF assms]])
 
 lemma square_ro_query_opening_reconstruction:
-  assumes out: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-    (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+  assumes out: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+    ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>u"
   shows "wp (square_ro_query_opening raw) Q u = wp (square_ro_opening_body tbs as cbs raw) Q u"
   unfolding square_ro_query_opening_def
@@ -260,8 +260,8 @@ proof -
 qed
 
 lemma square_ro_trace_chain_authenticated:
-  assumes out: "Some ((rs,bs'),v)\<in>set_dist
-    (execute (s.ro_staged_trace_fri_program (square_ro_commitment_callbacks a z) i n bs) u)"
+  assumes out: "Some ((rs,bs'),v)\<in>set_pmf
+    ((s.ro_staged_trace_fri_program (square_ro_commitment_callbacks a z) i n bs) u)"
   shows "u\<le>v \<and> (\<exists>cs. bs'=bs@cs \<and> length cs=n \<and> length rs=n \<and>
     (\<forall>j<n. \<exists>tree. protocol_created_tree (square_ro_trace_layer a (bs@take j cs)) tree v
       \<and> value tree=rs!j))"
@@ -272,16 +272,16 @@ proof (induction n arbitrary: i bs u rs bs' v)
 next
   case (Suc n)
   obtain tree s1 s2 b s3 rest where
-    rout: "Some (tree,s1)\<in>set_dist (execute (protocol_create (square_ro_trace_layer a bs)) u)"
-    and rec: "Some ((),s2)\<in>set_dist (execute (s.ro_record_staged_message (value tree)) s1)"
-    and recv: "Some (b,s3)\<in>set_dist (execute s.receive_trace_fri_challenge s2)"
-    and tail: "Some ((rest,bs'),v)\<in>set_dist
-      (execute (s.ro_staged_trace_fri_program (square_ro_commitment_callbacks a z)
+    rout: "Some (tree,s1)\<in>set_pmf ((protocol_create (square_ro_trace_layer a bs)) u)"
+    and rec: "Some ((),s2)\<in>set_pmf ((s.ro_record_staged_message (value tree)) s1)"
+    and recv: "Some (b,s3)\<in>set_pmf (s.receive_trace_fri_challenge s2)"
+    and tail: "Some ((rest,bs'),v)\<in>set_pmf
+      ((s.ro_staged_trace_fri_program (square_ro_commitment_callbacks a z)
         (Suc i) n (bs@[b])) s3)"
     and rs: "rs=value tree#rest"
     using Suc.prems
     by (auto simp: square_ro_commitment_callbacks_def square_ro_header_callbacks_def
-      square_ro_trace_root_def elim!: s.set_dist_bindE split: prod.splits)
+      square_ro_trace_root_def elim!: set_pmf_bindE split: prod.splits)
   note root=protocol_create_outcome[OF rout]
   note rec_props=s.ro_record_staged_message_absorb_lookup_state[OF rec]
   note recv_props=s.receive_trace_fri_challenge_outcome[OF recv]
@@ -308,8 +308,8 @@ next
 qed
 
 lemma square_ro_header_authenticated:
-  assumes out: "Some ((fr,trs,tbs,tf,as),v)\<in>set_dist
-    (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) u)"
+  assumes out: "Some ((fr,trs,tbs,tf,as),v)\<in>set_pmf
+    ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) u)"
   shows "u\<le>v \<and> length trs=10 \<and> length tbs=10 \<and>
     (\<exists>tree. protocol_created_tree (square_ro_trace_layer a []) tree v \<and> value tree=fr) \<and>
     (\<forall>j<10. \<exists>tree. protocol_created_tree (square_ro_trace_layer a (take j tbs)) tree v
@@ -317,18 +317,18 @@ lemma square_ro_header_authenticated:
 proof -
   have depth: "ceil_log (1024::nat)=10" by (simp add: ceil_log_def floor_log_rec)
   obtain tree s1 s2 s3 s4 where
-    base: "Some (tree,s1)\<in>set_dist (execute (protocol_create (square_ro_trace_layer a [])) u)"
-    and rec: "Some ((),s2)\<in>set_dist (execute (s.ro_record_staged_message fr) s1)"
-    and trace: "Some ((trs,tbs),s3)\<in>set_dist
-      (execute (s.ro_staged_trace_fri_program (square_ro_commitment_callbacks a z) 0 10 []) s2)"
-    and frec: "Some ((),s4)\<in>set_dist (execute (s.ro_record_staged_message tf) s3)"
-    and alphas: "Some (as,v)\<in>set_dist (execute (s.ro_staged_alpha_program 3) s4)"
+    base: "Some (tree,s1)\<in>set_pmf ((protocol_create (square_ro_trace_layer a [])) u)"
+    and rec: "Some ((),s2)\<in>set_pmf ((s.ro_record_staged_message fr) s1)"
+    and trace: "Some ((trs,tbs),s3)\<in>set_pmf
+      ((s.ro_staged_trace_fri_program (square_ro_commitment_callbacks a z) 0 10 []) s2)"
+    and frec: "Some ((),s4)\<in>set_pmf ((s.ro_record_staged_message tf) s3)"
+    and alphas: "Some (as,v)\<in>set_pmf ((s.ro_staged_alpha_program 3) s4)"
     and fr: "fr=value tree"
     using out unfolding s.ro_header_prefix_def
     by (auto simp: square_ro_commitment_callbacks_def square_ro_header_callbacks_def
       square_ro_trace_root_def depth
       simp del: s.ro_staged_trace_fri_program.simps
-      elim!: s.set_dist_bindE split: prod.splits)
+      elim!: set_pmf_bindE split: prod.splits)
   note base_props=protocol_create_outcome[OF base]
   note rec_props=s.ro_record_staged_message_absorb_lookup_state[OF rec]
   note trace_props=square_ro_trace_chain_authenticated[OF trace]
@@ -344,25 +344,24 @@ proof -
 qed
 
 lemma square_ro_commitment_header_embedding:
-  assumes out: "Some ((data,dg,crs,cbs,cv),v)\<in>set_dist
-    (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) u)"
-  shows "\<exists>h. Some (data,h)\<in>set_dist
-    (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) u) \<and> h\<le>v"
+  assumes out: "Some ((data,dg,crs,cbs,cv),v)\<in>set_pmf
+    ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) u)"
+  shows "\<exists>h. Some (data,h)\<in>set_pmf
+    ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) u) \<and> h\<le>v"
 proof -
   obtain h d s1 s2 s3 where
-    header: "Some (data,h)\<in>set_dist
-      (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) u)"
-    and degree: "Some (dg,d)\<in>set_dist
-      (execute (degree_stage (square_ro_commitment_callbacks a z) (square_ro_header_alphas data)) h)"
-    and rec: "Some ((),s1)\<in>set_dist (execute (s.ro_record_staged_message dg) d)"
-    and chain: "Some ((crs,cbs),s2)\<in>set_dist (execute
-      (s.ro_staged_composition_fri_program (square_ro_commitment_callbacks a z) dg 0
+    header: "Some (data,h)\<in>set_pmf
+      ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) u)"
+    and degree: "Some (dg,d)\<in>set_pmf
+      ((degree_stage (square_ro_commitment_callbacks a z) (square_ro_header_alphas data)) h)"
+    and rec: "Some ((),s1)\<in>set_pmf ((s.ro_record_staged_message dg) d)"
+    and chain: "Some ((crs,cbs),s2)\<in>set_pmf ((s.ro_staged_composition_fri_program (square_ro_commitment_callbacks a z) dg 0
         (ceil_log (stark_mod_ring_decode dg+1)) []) s1)"
-    and final: "Some (cv,s3)\<in>set_dist
-      (execute (composition_final_stage (square_ro_commitment_callbacks a z) dg cbs) s2)"
-    and frec: "Some ((),v)\<in>set_dist (execute (s.ro_record_staged_message cv) s3)"
+    and final: "Some (cv,s3)\<in>set_pmf
+      ((composition_final_stage (square_ro_commitment_callbacks a z) dg cbs) s2)"
+    and frec: "Some ((),v)\<in>set_pmf ((s.ro_record_staged_message cv) s3)"
     using out unfolding s.ro_commitment_prefix_def
-    by (auto simp: assert_def s.throw_no_outcome elim!: s.set_dist_bindE
+    by (auto simp: assert_def s.throw_no_outcome elim!: set_pmf_bindE
       split: prod.splits if_splits)
   have hd: "h\<le>d" using s.hash_only_ro_extends[OF square_ro_commitment_hash_only(4)] degree
     unfolding s.hash_extension_preserving_def by blast
@@ -377,7 +376,7 @@ proof -
 qed
 
 lemma square_ro_opening_body_outcome:
-  assumes out: "Some (chunk,t)\<in>set_dist (execute (square_ro_opening_body tbs as cbs raw) u)"
+  assumes out: "Some (chunk,t)\<in>set_pmf ((square_ro_opening_body tbs as cbs raw) u)"
   shows "u\<le>t \<and> (\<exists>tree tp cps.
     protocol_created_tree (square_ro_trace_layer a []) tree t \<and>
     (\<forall>j. length (get_authentication_path 65536 j tree)=16) \<and>
@@ -390,16 +389,14 @@ lemma square_ro_opening_body_outcome:
       List.concat (s.honest_fri_chunks cps (s.index (stark_mod_ring_decode raw))))"
 proof -
   obtain tree s1 tp s2 cps where
-    base: "Some (tree,s1)\<in>set_dist (execute (protocol_create (square_ro_trace_layer a [])) u)"
-    and trace: "Some (tp,s2)\<in>set_dist (execute
-      (s.honest_create_trees (square_ro_opening_trace_words tbs)) s1)"
-    and comp: "Some (cps,t)\<in>set_dist (execute
-      (s.honest_create_trees (square_ro_opening_composition_words as cbs)) s2)"
+    base: "Some (tree,s1)\<in>set_pmf ((protocol_create (square_ro_trace_layer a [])) u)"
+    and trace: "Some (tp,s2)\<in>set_pmf ((s.honest_create_trees (square_ro_opening_trace_words tbs)) s1)"
+    and comp: "Some (cps,t)\<in>set_pmf ((s.honest_create_trees (square_ro_opening_composition_words as cbs)) s2)"
     and chunk: "chunk=s.honest_query_chunk (square_ro_trace_layer a []) tree (s.index (stark_mod_ring_decode raw)) @
       List.concat (s.honest_fri_chunks tp (s.index (stark_mod_ring_decode raw))) @
       List.concat (s.honest_fri_chunks cps (s.index (stark_mod_ring_decode raw)))"
     using out unfolding square_ro_opening_body_def
-    by (auto elim!: s.set_dist_bindE split: prod.splits)
+    by (auto elim!: set_pmf_bindE split: prod.splits)
   note b=protocol_create_outcome[OF base]
   note tp=s.honest_create_trees_outcome[OF trace]
   note cps=s.honest_create_trees_outcome[OF comp]
@@ -425,16 +422,16 @@ qed
 
 lemma square_ro_query_opening_format:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>u"
-    and out: "Some (chunk,t)\<in>set_dist (execute (square_ro_query_opening raw) u)"
+    and out: "Some (chunk,t)\<in>set_pmf ((square_ro_query_opening raw) u)"
   shows "s.verifier_query_round_chunk (s.index (stark_mod_ring_decode raw)) trs crs chunk"
 proof -
-  have bout: "Some (chunk,t)\<in>set_dist (execute (square_ro_opening_body tbs as cbs raw) u)"
+  have bout: "Some (chunk,t)\<in>set_pmf ((square_ro_opening_body tbs as cbs raw) u)"
     by (rule s.wp_equality_support[OF square_ro_query_opening_reconstruction[OF prefix ext] out])
-  obtain h where header: "Some ((fr,trs,tbs,tf,as),h)\<in>set_dist
-    (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+  obtain h where header: "Some ((fr,trs,tbs,tf,as),h)\<in>set_pmf
+    ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and hs: "h\<le>sent" using square_ro_commitment_header_embedding[OF prefix] by blast
   note hp=square_ro_header_authenticated[OF header]
   note cp=square_ro_commitment_prefix_outcome[OF endpoint prefix]
@@ -473,10 +470,10 @@ qed
 
 lemma square_ro_query_opening_authenticated_trees:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>u"
-    and out: "Some (chunk,t)\<in>set_dist (execute (square_ro_query_opening raw) u)"
+    and out: "Some (chunk,t)\<in>set_pmf ((square_ro_query_opening raw) u)"
   shows "u\<le>t \<and> (\<exists>tree tp cps.
     protocol_created_tree (square_ro_trace_layer a []) tree t \<and> value tree=fr \<and>
     map fst tp=square_ro_opening_trace_words tbs \<and> map (value \<circ> snd) tp=trs \<and>
@@ -486,7 +483,7 @@ lemma square_ro_query_opening_authenticated_trees:
       List.concat (s.honest_fri_chunks tp (s.index (stark_mod_ring_decode raw))) @
       List.concat (s.honest_fri_chunks cps (s.index (stark_mod_ring_decode raw))))"
 proof -
-  have bout: "Some (chunk,t)\<in>set_dist (execute (square_ro_opening_body tbs as cbs raw) u)"
+  have bout: "Some (chunk,t)\<in>set_pmf ((square_ro_opening_body tbs as cbs raw) u)"
     by (rule s.wp_equality_support[OF square_ro_query_opening_reconstruction[OF prefix ext] out])
   obtain tree tp cps where ut: "u\<le>t"
     and base: "protocol_created_tree (square_ro_trace_layer a []) tree t"
@@ -498,8 +495,8 @@ proof -
       List.concat (s.honest_fri_chunks cps (s.index (stark_mod_ring_decode raw)))"
     using square_ro_opening_body_outcome[OF bout] by blast
   have st: "sent\<le>t" by (rule s.hash_ext_trans[OF ext ut])
-  obtain h where header: "Some ((fr,trs,tbs,tf,as),h)\<in>set_dist
-    (execute (s.ro_header_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+  obtain h where header: "Some ((fr,trs,tbs,tf,as),h)\<in>set_pmf
+    ((s.ro_header_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and hs: "h\<le>sent" using square_ro_commitment_header_embedding[OF prefix] by blast
   have ht: "h\<le>t" by (rule s.hash_ext_trans[OF hs st])
   note hp=square_ro_header_authenticated[OF header]
@@ -555,20 +552,19 @@ lemma square_ro_honest_commitment_unchanged:
 
 lemma square_ro_honest_queries_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>u"
-  shows "None\<notin>dom (dist (execute
-    (s.ro_checked_staged_query_program square_ro_honest_callbacks trs crs i n) u))"
+  shows "None\<notin>set_pmf ((s.ro_checked_staged_query_program square_ro_honest_callbacks trs crs i n) u)"
 proof (rule s.ro_checked_queries_no_failure[OF _ _ ext])
   fix i raw s1
-  show "None\<notin>dom (dist (execute (query_opening_stage square_ro_honest_callbacks i raw) s1))"
+  show "None\<notin>set_pmf ((query_opening_stage square_ro_honest_callbacks i raw) s1)"
     by (simp add: square_ro_honest_callbacks_def square_ro_query_opening_no_failure[OF endpoint])
 next
   fix i raw s1 chunk s2
   assume ext1: "sent\<le>s1"
-    and op: "Some (chunk,s2)\<in>set_dist (execute (query_opening_stage square_ro_honest_callbacks i raw) s1)"
-  have op': "Some (chunk,s2)\<in>set_dist (execute (square_ro_query_opening raw) s1)"
+    and op: "Some (chunk,s2)\<in>set_pmf ((query_opening_stage square_ro_honest_callbacks i raw) s1)"
+  have op': "Some (chunk,s2)\<in>set_pmf ((square_ro_query_opening raw) s1)"
     using op by (simp add: square_ro_honest_callbacks_def)
   have form: "s.verifier_query_round_chunk (s.index (stark_mod_ring_decode raw)) trs crs chunk"
     by (rule square_ro_query_opening_format[OF endpoint prefix ext1 op'])
@@ -581,19 +577,24 @@ qed
 
 lemma square_ro_honest_checked_builder_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-  shows "None\<notin>dom (dist (execute
-    (s.ro_checked_staged_transcript_program square_ro_honest_callbacks) s.adversary_initial_state))"
+  shows "None\<notin>set_pmf ((s.ro_checked_staged_transcript_program square_ro_honest_callbacks) s.adversary_initial_state)"
   unfolding s.ro_commitment_prefix_decomposition square_ro_honest_commitment_unchanged
-proof (rule no_failure_bindI[OF square_ro_commitment_no_failure[OF endpoint]])
+proof (rule no_failure_bindI[where m="s.ro_commitment_prefix (square_ro_commitment_callbacks a z)"
+    and s="s.adversary_initial_state"])
+  show "None \<notin> set_pmf (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)
+      s.adversary_initial_state)"
+    by (rule square_ro_commitment_no_failure[OF endpoint])
+next
   fix data sent
-  assume prefix: "Some (data,sent)\<in>set_dist
-    (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+  assume prefix: "Some (data,sent)\<in>set_pmf
+    ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
   obtain fr trs tbs tf as dg crs cbs cv where data: "data=((fr,trs,tbs,tf,as),dg,crs,cbs,cv)"
     by (cases data) auto
-  show "None\<notin>dom (dist (execute (s.ro_after_commitment_prefix square_ro_honest_callbacks data) sent))"
+  show "None\<notin>set_pmf ((s.ro_after_commitment_prefix square_ro_honest_callbacks data) sent)"
     unfolding data s.ro_after_commitment_prefix_def prod.case
-    by (rule no_failure_bindI[OF square_ro_honest_queries_no_failure[OF
-      endpoint prefix[unfolded data] s.hash_ext_refl]]) simp
+    apply (rule no_failure_bindI)
+     apply (rule square_ro_honest_queries_no_failure[OF endpoint prefix[unfolded data] s.hash_ext_refl])
+    by simp
 qed
 
 lemma square_ro_sampled_positions:

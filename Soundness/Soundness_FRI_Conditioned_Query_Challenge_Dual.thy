@@ -1,5 +1,12 @@
+(*  Title:      Soundness_FRI_Conditioned_Query_Challenge_Dual.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Query_Challenge_Dual
-  imports Stark.Soundness_FRI_Conditioned_Query_Start
+  imports
+  "Stark.Soundness_FRI_Conditioned_Query_Fiber" "Stark.Soundness_FRI_Conditioned_Query_Head" "Stark.Soundness_Oracle_Verifier"
 begin
 
 context soundness
@@ -58,14 +65,6 @@ proof -
   then show ?thesis
     using odd_nonzero by simp
 qed
-
-lemma fri_challenge_degenerate_agreement_indices_subset:
-  "fri_challenge_degenerate_agreement_indices p q xs \<subseteq>
-    fri_polynomial_agreement_indices
-      (fri_symbolic_fold_polynomial p 0) q xs"
-  unfolding fri_challenge_degenerate_agreement_indices_def
-    fri_polynomial_agreement_indices_def
-  by (auto simp add: fri_symbolic_fold_polynomial_eval_affine)
 
 lemma fri_challenge_degenerate_agreement_imp_agreement:
   assumes idx:
@@ -240,23 +239,6 @@ proof -
     by (rule order_trans[OF _ agreement])
 qed
 
-definition fri_conditioned_degenerate_residual_query_lists
-  :: "'f list \<Rightarrow> 'f list list \<Rightarrow> nat \<Rightarrow> nat list set"
-where
-  "fri_conditioned_degenerate_residual_query_lists roots layers i =
-    {qs. \<forall>round_idx < length qs.
-      fri_evidence_next_idx roots qs round_idx i \<in>
-        fri_conditioned_degenerate_agreement_indices i
-          (layers ! i) (layers ! Suc i)}"
-
-lemma fri_conditioned_degenerate_residual_query_lists_subset:
-  "fri_conditioned_degenerate_residual_query_lists roots layers i \<subseteq>
-    fri_conditioned_residual_query_lists roots challenges layers i"
-  unfolding fri_conditioned_degenerate_residual_query_lists_def
-    fri_conditioned_residual_query_lists_def
-  using fri_conditioned_degenerate_agreement_indices_subset
-  by blast
-
 definition fri_conditioned_residual_query_lists_at_value
   :: "'f list \<Rightarrow> 'f \<Rightarrow> 'f list list \<Rightarrow> nat \<Rightarrow> nat list set"
 where
@@ -265,16 +247,6 @@ where
       fri_evidence_next_idx roots qs round_idx i \<in>
         fri_conditioned_agreement_indices i
           (layers ! i) (layers ! Suc i) b}"
-
-lemma fri_conditioned_residual_query_lists_at_value_eq:
-  assumes i_bound: "i < length challenges"
-  shows
-    "fri_conditioned_residual_query_lists_at_value roots
-        (challenges ! i) layers i =
-      fri_conditioned_residual_query_lists roots challenges layers i"
-  unfolding fri_conditioned_residual_query_lists_at_value_def
-    fri_conditioned_residual_query_lists_def
-  by simp
 
 definition fri_conditioned_quantitative_residual_query_lists_at_value
   :: "nat \<Rightarrow> 'f list \<Rightarrow> 'f \<Rightarrow> 'f \<Rightarrow> 'f protocol_channel \<Rightarrow> nat \<Rightarrow>
@@ -356,58 +328,34 @@ lemma fri_conditioned_quantitative_residual_imp_degenerate:
     fri_conditioned_quantitative_degenerate_query_lists_at_def Let_def
   by blast
 
-lemma fri_conditioned_quantitative_residual_nondegenerate_unique:
-  assumes left:
-      "qs \<in> fri_conditioned_quantitative_residual_query_lists_at_value
-        d roots b final_value prefix_state i"
-    and right:
-      "qs \<in> fri_conditioned_quantitative_residual_query_lists_at_value
-        d roots b' final_value prefix_state i"
-    and round_bound: "round_idx < length qs"
-    and not_degenerate:
-      "qs \<notin> fri_conditioned_quantitative_degenerate_query_lists_at d roots
-        final_value prefix_state i round_idx"
-  shows "b = b'"
+lemma quantitative_residual_singleton_nondegenerate:
+  assumes residual: "qs \<in> fri_conditioned_quantitative_residual_query_lists_at_value
+      d roots b final_value prefix_state i"
+    and round_bound: "j < length qs"
+    and entry: "qs ! j = q"
+    and nondegenerate: "qs \<notin> fri_conditioned_quantitative_degenerate_query_lists_at
+      d roots final_value prefix_state i j"
+  shows "fri_evidence_next_idx roots [q] 0 i \<in>
+      fri_conditioned_agreement_indices i
+        (fri_builder_conceptual_layers roots prefix_state final_value ! i)
+        (fri_builder_conceptual_layers roots prefix_state final_value ! Suc i) b \<and>
+    fri_evidence_next_idx roots [q] 0 i \<notin>
+      fri_conditioned_degenerate_agreement_indices i
+        (fri_builder_conceptual_layers roots prefix_state final_value ! i)
+        (fri_builder_conceptual_layers roots prefix_state final_value ! Suc i)"
 proof -
-  let ?layers =
-    "fri_builder_conceptual_layers roots prefix_state final_value"
-  have left_agreement:
-      "fri_evidence_next_idx roots qs round_idx i \<in>
-        fri_conditioned_agreement_indices i
-          (?layers ! i) (?layers ! Suc i) b"
-    using left round_bound
-    unfolding
-      fri_conditioned_quantitative_residual_query_lists_at_value_def
-      fri_conditioned_residual_query_lists_at_value_def Let_def
-    by blast
-  have right_agreement:
-      "fri_evidence_next_idx roots qs round_idx i \<in>
-        fri_conditioned_agreement_indices i
-          (?layers ! i) (?layers ! Suc i) b'"
-    using right round_bound
-    unfolding
-      fri_conditioned_quantitative_residual_query_lists_at_value_def
-      fri_conditioned_residual_query_lists_at_value_def Let_def
-    by blast
-  have index_not_degenerate:
-      "fri_evidence_next_idx roots qs round_idx i \<notin>
-        fri_conditioned_degenerate_agreement_indices i
-          (?layers ! i) (?layers ! Suc i)"
-  proof
-    assume degenerate:
-      "fri_evidence_next_idx roots qs round_idx i \<in>
-        fri_conditioned_degenerate_agreement_indices i
-          (?layers ! i) (?layers ! Suc i)"
-    have
-      "qs \<in> fri_conditioned_quantitative_degenerate_query_lists_at d roots
-        final_value prefix_state i round_idx"
-      by (rule fri_conditioned_quantitative_residual_imp_degenerate[
-        OF left round_bound degenerate])
-    then show False using not_degenerate by contradiction
-  qed
-  show ?thesis
-    by (rule fri_conditioned_nondegenerate_agreement_challenge_unique[
-      OF left_agreement right_agreement index_not_degenerate])
+  have index: "fri_evidence_next_idx roots qs j i = fri_evidence_next_idx roots [q] 0 i"
+    using entry unfolding fri_evidence_next_idx_def fri_evidence_layer_idx_def
+      fri_evidence_layer_len_def by simp
+  have agreement: "fri_evidence_next_idx roots [q] 0 i \<in>
+      fri_conditioned_agreement_indices i
+        (fri_builder_conceptual_layers roots prefix_state final_value ! i)
+        (fri_builder_conceptual_layers roots prefix_state final_value ! Suc i) b"
+    using residual round_bound index
+    unfolding fri_conditioned_quantitative_residual_query_lists_at_value_def
+      fri_conditioned_residual_query_lists_at_value_def Let_def by auto
+  show ?thesis using agreement index nondegenerate
+    fri_conditioned_quantitative_residual_imp_degenerate[OF residual round_bound] by auto
 qed
 
 lemma fri_conditioned_degenerate_agreement_indices_subset_range:
@@ -844,5 +792,14 @@ lemma fri_conditioned_degenerate_raw_value_card_bound_mono:
   by (rule sum_mono2)
     (use ceil_log_mono[of "Suc d" "Suc D"] le in auto)
 
+
+lemma fri_conditioned_quantitative_residual_query_lists_at_value_cong_hash_map:
+  assumes same: "HashMap s = HashMap t"
+  shows "fri_conditioned_quantitative_residual_query_lists_at_value d roots b v s i =
+    fri_conditioned_quantitative_residual_query_lists_at_value d roots b v t i"
+  unfolding fri_conditioned_quantitative_residual_query_lists_at_value_def
+  by (simp only: fri_builder_conceptual_layers_cong_hash_map[OF same])
+
 end
+
 end

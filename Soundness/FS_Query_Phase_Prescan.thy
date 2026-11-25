@@ -1,24 +1,16 @@
-(* Title: Stark/FS_Query_Phase_Prescan.thy
-   License: BSD-3-Clause *)
+(*  Title:      FS_Query_Phase_Prescan.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Query_Phase_Prescan
-  imports FS_Query_Phase_Scan
+  imports
+  "Stark.FS_Query_Phase_Scan"
 begin
-
-section \<open>Whole query phase: checked scan, reset, and verify\<close>
-
-text \<open>For arbitrary fixed header data, arbitrary initial oracle cache and any
-  number of query rounds, the existing checked staged query driver with a pure
-  sliced selector can scan the entire phase before the original verifier.
-  The final identity preserves every postcondition, including failure and the
-  complete successful final channel. Header reconstruction, general adaptive
-  callback compilation and conventional query-budget translation are separate
-  obligations; no numerical or public soundness consequence is claimed here.\<close>
 
 context soundness
 begin
-
-subsection \<open>Actual Merkle and FRI bodies\<close>
 
 lemma fs_phase_reads_merkle:
   "fs_phase_reads 0 (protocol_merkle.check_authentication_path len idx (MerkleLeaf v) path)"
@@ -65,7 +57,6 @@ proof -
   then show ?thesis by (simp add: mult_2 add.assoc)
 qed
 
-
 lemma fs_phase_reads_fri_layers:
   "fs_phase_reads (fri_layers_transcript_length (length fl) len)
     (mfold (i,x,len,pw) (ro_receive_query_commits fl))"
@@ -108,21 +99,12 @@ proof -
     by simp
 qed
 
-
-
 lemma fs_phase_ntimes:
   assumes "fs_phase_program es m"
   shows "fs_phase_program (List.concat (replicate n es)) (ntimes m n)"
   by (induction n)
     (auto intro!: fs_phase_bind[OF assms]
       fs_phase_bind[where ds="[]", simplified] fs_phase_program.Return)
-
-subsection \<open>The actual repeated query program\<close>
-
-text \<open>Each repetition has one counted query draw followed by the existing
-  fixed successful word count. A round retains all authentication, both FRI
-  chains and both terminal assertions. The count may be zero in the generic
-  helpers; no positivity or well-sized-transcript hypothesis is needed.\<close>
 
 definition fs_query_phase_schedule
   where "fs_query_phase_schedule L n = List.concat (replicate n (False#replicate L True))"
@@ -143,7 +125,7 @@ theorem fs_actual_query_phase_prescan_exact:
   "(fs_query_phase_prescan (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) n
     \<bind> (\<lambda>_. ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n)) =
    ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n"
-proof (rule fs_wp_ext)
+proof (rule wp_ext)
   fix F s
   show "wp (fs_query_phase_prescan
       (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) n
@@ -153,8 +135,6 @@ proof (rule fs_wp_ext)
     using fs_phase_invariant[OF fs_actual_query_phase_program, where F=F and s=s]
     by (simp add: wp_bind wp_get)
 qed
-
-subsection \<open>Ordered chunks and protocol-field transport\<close>
 
 lemma fs_phase_scan_reads_prefix:
   "fs_phase_scan (replicate L True @ es) xs cursor qc =
@@ -241,38 +221,21 @@ lemma fs_phase_scan_reset_record_fields:
   by (rule fs_phase_scan_reset_transport[where f="\<lambda>t. t\<lparr>PState:=c,PTranscript:=ts\<rparr>"])
     simp_all
 
-
 lemma fs_shadow_counter_post:
   fixes s :: "'f protocol_channel"
   shows "wp (shadow_absorb xs cursor)
     (\<lambda>out. case out of None \<Rightarrow> v | Some(c,t) \<Rightarrow> K c t (PQueryCounter t)) s =
    wp (shadow_absorb xs cursor)
     (\<lambda>out. case out of None \<Rightarrow> v | Some(c,t) \<Rightarrow> K c t (PQueryCounter s)) s"
-proof (rule fs_wp_cong_on_support)
-  fix out assume out: "out\<in>set_dist(execute (shadow_absorb xs cursor) s)"
-  show "(case out of None \<Rightarrow> v | Some(c,t) \<Rightarrow> K c t (PQueryCounter t)) =
-    (case out of None \<Rightarrow> v | Some(c,t) \<Rightarrow> K c t (PQueryCounter s))"
-  proof (cases out)
-    case None then show ?thesis by simp
-  next
-    case (Some ct)
-    obtain c t where ct: "ct=(c,t)" by (cases ct) auto
-    have outcome: "Some(c,t)\<in>set_dist(execute (shadow_absorb xs cursor) s)"
-      using out Some ct by simp
-    have counter: "PQueryCounter t=PQueryCounter s"
-      using shadow_absorb_preserves_fields[unfolded protocol_fields_preserving_def,
-        rule_format, OF outcome] by simp
-    show ?thesis using Some ct counter by simp
-  qed
+proof -
+  have counter: "PQueryCounter t=PQueryCounter s"
+    if outcome: "Some(c,t)\<in>set_pmf((shadow_absorb xs cursor) s)" for c t
+    using shadow_absorb_preserves_fields[unfolded protocol_fields_preserving_def,
+      rule_format, OF outcome] by simp
+  show ?thesis
+    by (rule fs_wp_cong_on_support)
+      (auto split: option.splits prod.splits dest: counter)
 qed
-
-subsection \<open>The existing checked staged driver\<close>
-
-text \<open>The opening callback returns the slice at its actual stage index.
-  It is pure and ignores the challenge and current buffer. The driver itself
-  still draws challenges, checks the original shape guards and records messages.
-  The result below accounts for its full scan before a single reset. It does
-  not compile a general adaptive attacker or equate operational query counts.\<close>
 
 lemma fs_query_driver_reset_wp:
   fixes s saved :: "'f protocol_channel"
@@ -343,16 +306,14 @@ next
       protocol_receive_counted_tagged_random_field_element_def
       wp_bind wp_get wp_hash wp_modify wp_return wp_throw guard assert_def
       recorded[unfolded wp_bind wp_modify] bump_hash[unfolded wp_bind wp_modify, simplified]
-      fs_expect_const add.commute
+      nn_integral_const add.commute
       cong: option.case_cong prod.case_cong)
     done
 qed
 
-subsection \<open>Malformed chunks and the full reset identity\<close>
-
 lemma fs_actual_query_suffix:
-  assumes outcome: "Some((),t)\<in>set_dist
-    (execute (ro_verifier_query_round_program fr ffl tf as cfl cf) s)"
+  assumes outcome: "Some((),t)\<in>set_pmf
+    ((ro_verifier_query_round_program fr ffl tf as cfl cf) s)"
   shows "PTranscript t =
     drop (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) (PTranscript s)"
 proof -
@@ -367,8 +328,8 @@ proof -
 qed
 
 lemma fs_actual_query_phase_success_shape:
-  assumes outcome: "Some(results,t)\<in>set_dist
-    (execute (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) s)"
+  assumes outcome: "Some(results,t)\<in>set_pmf
+    ((ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) s)"
   shows "fs_query_phase_shape (map snd ffl) (map snd cfl)
     (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) n (PTranscript s)"
   using outcome
@@ -376,11 +337,11 @@ proof (induction n arbitrary: s t results)
   case 0 then show ?case by simp
 next
   case (Suc n)
-  obtain u tail where head: "Some((),u)\<in>set_dist
-      (execute (ro_verifier_query_round_program fr ffl tf as cfl cf) s)"
-    and tail: "Some(tail,t)\<in>set_dist
-      (execute (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) u)"
-    using Suc.prems by (auto elim!: set_dist_bindE)
+  obtain u tail where head: "Some((),u)\<in>set_pmf
+      ((ro_verifier_query_round_program fr ffl tf as cfl cf) s)"
+    and tail: "Some(tail,t)\<in>set_pmf
+      ((ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) u)"
+    using Suc.prems by (auto elim!: set_pmf_bindE)
   show ?case
     using fs_actual_query_success_shape[OF head] Suc.IH[OF tail] fs_actual_query_suffix[OF head]
     by (simp add: fs_query_phase_shape_Suc)
@@ -391,24 +352,13 @@ lemma fs_actual_query_phase_bad_shape_wp:
     (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) n (PTranscript s)"
   shows "wp (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) F s = F None"
 proof -
-  have "wp (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) F s =
-    wp (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) (\<lambda>_. F None) s"
-  proof (rule fs_wp_cong_on_support)
-    fix out assume out: "out\<in>set_dist
-      (execute (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) s)"
-    show "F out=F None"
-    proof (cases out)
-      case None then show ?thesis by simp
-    next
-      case (Some pair)
-      obtain results t where pair: "pair=(results,t)" by (cases pair) auto
-      have outcome: "Some(results,t)\<in>set_dist
-        (execute (ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n) s)"
-        using out Some pair by simp
-      show ?thesis using fs_actual_query_phase_success_shape[OF outcome] bad by blast
-    qed
-  qed
-  then show ?thesis by (simp add: wp_def fs_expect_const)
+  let ?program = "ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n"
+  have no_success: "Some(results,t)\<notin>set_pmf(?program s)" for results t
+    using fs_actual_query_phase_success_shape bad by blast
+  have "wp ?program F s = wp ?program (\<lambda>_. F None) s"
+    by (rule fs_wp_cong_on_support)
+      (case_tac out; auto simp: no_success split: prod.splits)
+  then show ?thesis by simp
 qed
 
 lemma fs_phase_scan_reset_self:
@@ -416,27 +366,9 @@ lemma fs_phase_scan_reset_self:
   shows "wp (fs_phase_scan es xs cursor qc \<bind>
       (\<lambda>_. modify (\<lambda>t. s\<lparr>HashMap:=HashMap t\<rparr>))) F s =
     wp (fs_phase_scan es xs cursor qc \<bind> (\<lambda>_. return ())) F s"
-proof (simp only: wp_bind, rule fs_wp_cong_on_support)
-  fix out assume out: "out\<in>set_dist(execute (fs_phase_scan es xs cursor qc) s)"
-  show "(case out of None \<Rightarrow> F None | Some(x,t) \<Rightarrow>
-    wp (modify (\<lambda>t. s\<lparr>HashMap:=HashMap t\<rparr>)) F t) =
-    (case out of None \<Rightarrow> F None | Some(x,t) \<Rightarrow> wp (return ()) F t)"
-  proof (cases out)
-    case None then show ?thesis by simp
-  next
-    case (Some xt)
-    obtain x t where xt: "xt=(x,t)" by (cases xt) auto
-    have outcome: "Some(x,t)\<in>set_dist(execute (fs_phase_scan es xs cursor qc) s)"
-      using out Some xt by simp
-    show ?thesis using Some xt fs_phase_scan_outcome(2)[OF outcome]
-      by (simp add: wp_modify wp_return)
-  qed
-qed
-
-text \<open>The saved channel supplies all slices. Only after the entire checked
-  driver finishes are its protocol fields reset, keeping the extended oracle
-  map. The original transcript, including trailing words, is restored. This is
-  a proof experiment over the unchanged monad, not a new protocol operation.\<close>
+  by (simp only: wp_bind; rule fs_wp_cong_on_support)
+    (auto simp: wp_modify split: option.splits prod.splits
+      dest: fs_phase_scan_outcome(2))
 
 definition fs_query_phase_checked_record_reset
   where "fs_query_phase_checked_record_reset A trs crs L n =
@@ -470,7 +402,7 @@ theorem fs_actual_query_phase_checked_record_reset_exact:
       (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) n
     \<bind> (\<lambda>_. ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n)) =
    ntimes (ro_verifier_query_round_program fr ffl tf as cfl cf) n"
-proof (rule fs_wp_ext)
+proof (rule wp_ext)
   fix F s
   show "wp (fs_query_phase_checked_record_reset A (map snd ffl) (map snd cfl)
       (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl)) n
@@ -481,19 +413,5 @@ proof (rule fs_wp_ext)
 qed
 
 end
-ML \<open>
-  val phase_checked = @{thms
-    soundness.fs_phase_invariant
-    soundness.fs_actual_query_phase_program
-    soundness.fs_actual_query_phase_prescan_exact
-    soundness.fs_query_driver_reset_wp
-    soundness.fs_actual_query_phase_success_shape
-    soundness.fs_actual_query_phase_bad_shape_wp
-    soundness.fs_query_phase_checked_record_reset_wp
-    soundness.fs_actual_query_phase_checked_record_reset_exact};
-  List.app (fn th =>
-    if null (Thm.hyps_of th) andalso null (Thm_Deps.all_oracles [th])
-    then () else error "Unexpected whole-query-phase proof dependency") phase_checked;
-  writeln ("Whole-query-phase checked conclusions: " ^ Int.toString (length phase_checked));
-\<close>
+
 end

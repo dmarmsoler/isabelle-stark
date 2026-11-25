@@ -1,19 +1,13 @@
-(*  Title:      Stark/Soundness_FRI_RO_Actual_Query_Zero_Round_Prequery_Bound.thy
+(*  Title:      Soundness_FRI_RO_Actual_Query_Zero_Round_Prequery_Bound.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Soundness_FRI_RO_Actual_Query_Zero_Round_Prequery_Bound
-  imports Soundness_FRI_RO_Actual_Query_Zero_Round_Prefix_Target_Bound
+  imports
+  "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_State_Relation" "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_Prefix_Target_Bound"
 begin
-
-text \<open>
-  Closed prequery accounting for the zero trace-FRI branch.  The query family
-  is fixed by the absorbed trace root and verifier header; sampled partial
-  openings are related to that prefix table only through the explicit Merkle
-  target event.
-\<close>
 
 context soundness
 begin
@@ -25,9 +19,8 @@ lemma zero_round_prequery_bad_imp_budgeted_relation_transition:
     and outcome:
       "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
           attacker_state)) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and prequery:
@@ -49,79 +42,6 @@ lemma zero_round_prequery_bad_imp_budgeted_relation_transition:
       (HashMap adversary_initial_state)
       (HashMap attacker_state)"
 proof -
-  have outcome_props:
-    "length raws = rounds \<and>
-      length query_states = rounds \<and>
-      length (staged_query_chunks data) = rounds \<and>
-      query_start \<le> attacker_state \<and>
-      (\<forall>j < rounds.
-        fmlookup (HashMap attacker_state)
-          (QueryIndexChallenge
-            (PQueryCounter (query_states ! j))
-            (PState (query_states ! j))) =
-          Some (raws ! j))"
-    by (rule
-      ro_checked_staged_transcript_program_with_first_root_and_query_witnesses_outcome[
-        OF wf controlled outcome])
-  have witness_out:
-    "Some ((data, query_start, raws, query_states), attacker_state) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_transcript_program_with_query_witnesses A)
-          adversary_initial_state)"
-    by (rule
-      ro_checked_staged_transcript_program_with_first_root_witnesses_projection_outcome_all_rounds[
-        OF outcome])
-  have witness_props:
-    "length raws = rounds \<and>
-      length query_states = rounds \<and>
-      length (staged_query_chunks data) = rounds \<and>
-      query_start \<le> attacker_state \<and>
-      PQueryCounter attacker_state = PQueryCounter query_start + rounds \<and>
-      (\<forall>j < rounds.
-        query_states ! j \<le> attacker_state \<and>
-        PQueryCounter (query_states ! j) =
-          PQueryCounter query_start + j \<and>
-        fmlookup (HashMap attacker_state)
-          (QueryIndexChallenge
-            (PQueryCounter (query_states ! j))
-            (PState (query_states ! j))) =
-          Some (raws ! j) \<and>
-        verifier_query_round_chunk
-          (index (to_nat (raws ! j)))
-          (staged_trace_fri_roots data)
-          (staged_composition_fri_roots data)
-          (staged_query_chunks data ! j)) \<and>
-      (\<forall>raw \<in> set raws. index (to_nat raw) < clength * scale)"
-    by (rule
-      ro_checked_staged_transcript_program_with_query_witnesses_outcome[
-        OF wf controlled witness_out])
-  have prequery_props:
-    "map (\<lambda>raw. index (to_nat raw)) raws \<in>
-        ro_actual_query_zero_round_bad_query_lists
-          prefix prefix_state (ro_query_head_data data) query_start \<and>
-      (\<exists>j < rounds.
-        fmlookup (HashMap query_start)
-          (QueryIndexChallenge
-            (PQueryCounter (query_states ! j))
-            (PState (query_states ! j))) =
-          Some (raws ! j))"
-    using prequery
-    unfolding ro_query_head_dependent_query_start_prequery_hit_def
-    by simp
-  then obtain j where
-    raws_in:
-      "map (\<lambda>raw. index (to_nat raw)) raws \<in>
-        ro_actual_query_zero_round_bad_query_lists
-          prefix prefix_state (ro_query_head_data data) query_start"
-    and j_bound: "j < rounds"
-    and lookup_start:
-      "fmlookup (HashMap query_start)
-        (QueryIndexChallenge
-          (PQueryCounter (query_states ! j))
-          (PState (query_states ! j))) =
-        Some (raws ! j)"
-    by blast
   from ro_checked_staged_transcript_program_with_first_root_zero_fields[
       OF zero wf controlled outcome]
   obtain fr where zero_fields:
@@ -133,12 +53,24 @@ proof -
       query_start \<le> attacker_state \<and>
       PQueryCounter query_start = 0"
     by blast
+  have query_counter: "PQueryCounter query_start=0" using zero_fields by blast
+  obtain j where j_bound: "j<rounds"
+    and raws_in: "map (\<lambda>raw. index (to_nat raw)) raws\<in>ro_actual_query_zero_round_bad_query_lists prefix prefix_state (ro_query_head_data data) query_start"
+    and query_ext: "query_start\<le>attacker_state"
+    and raw_len: "length raws=rounds"
+    and trace_len: "length (staged_trace_fri_roots data)=ceil_log clength"
+    and alpha_len: "length (staged_alphas data)=length spec"
+    and composition_len: "length (staged_composition_fri_roots data)=ceil_log (to_nat (staged_degree data)+1)"
+    and map_bound: "card (fmdom' (HashMap attacker_state))\<le>ro_checked_staged_transcript_hash_query_budget_for budgets"
+    and lookup_final: "fmlookup (HashMap attacker_state)
+      (QueryIndexChallenge j (PState (query_states!j)))=Some(raws!j)"
+    and inactive: "\<And>R. \<not>hash_state_relation_active R (HashMap adversary_initial_state)
+      (QueryIndexChallenge j (PState (query_states!j))) (raws!j)"
+    by (rule ro_checked_staged_prequery_executionE[OF wf controlled outcome prequery clean query_counter]) blast
   have prefix_query: "prefix_state \<le> query_start"
     using zero_fields by blast
-  have query_attacker: "query_start \<le> attacker_state"
-    using zero_fields by blast
   have prefix_le: "prefix_state \<le> attacker_state"
-    by (rule hash_ext_trans[OF prefix_query query_attacker])
+    by (rule hash_ext_trans[OF prefix_query query_ext])
   have prefix_clean: "\<not> hash_map_output_collision prefix_state"
   proof
     assume collision: "hash_map_output_collision prefix_state"
@@ -153,7 +85,8 @@ proof -
     using no_merkle prefix_clean zero_fields
     unfolding ro_zero_round_first_root_prefix_merkle_targets_def
       ro_actual_query_zero_round_trace_merkle_targets_def
-    by simp  from ro_checked_staged_transcript_zero_round_header_query_prefix_chain[
+    by simp
+  from ro_checked_staged_transcript_zero_round_header_query_prefix_chain[
       OF zero wf controlled outcome clean j_bound]
   obtain header_fr where header_props:
     "prefix = (header_fr, [], header_fr) \<and>
@@ -175,50 +108,6 @@ proof -
         (List.concat (take j (staged_query_chunks data)))
         (PState (query_states ! j))"
     by blast
-  have original_out:
-    "Some (data, attacker_state) \<in>
-      set_dist
-        (execute (ro_checked_staged_transcript_program A)
-          adversary_initial_state)"
-    by (rule
-      ro_checked_staged_transcript_program_with_first_root_projection_outcome_all_rounds[
-        OF outcome])
-  have shape:
-    "length (staged_trace_fri_roots data) = ceil_log clength \<and>
-      length (staged_trace_fri_challenges data) = ceil_log clength \<and>
-      length (staged_alphas data) = length spec \<and>
-      length (staged_composition_fri_roots data) =
-        ceil_log (to_nat (staged_degree data) + 1) \<and>
-      length (staged_composition_fri_challenges data) =
-        ceil_log (to_nat (staged_degree data) + 1) \<and>
-      ceil_log (to_nat (staged_degree data) + 1) \<le>
-        ceil_log (maxDegree + 1) \<and>
-      length (staged_query_chunks data) = rounds"
-    by (rule ro_checked_staged_transcript_program_outcome_shape[OF original_out])
-  have map_bound:
-    "card (fmdom' (HashMap attacker_state)) \<le>
-      ro_checked_staged_transcript_hash_query_budget_for budgets"
-    by (rule
-      ro_checked_staged_transcript_program_with_first_root_map_domain_bound_all_rounds[
-        OF wf controlled outcome clean])
-  have counter_j: "PQueryCounter (query_states ! j) = j"
-    using witness_props zero_fields j_bound by simp
-  have lookup_final:
-    "fmlookup (HashMap attacker_state)
-      (QueryIndexChallenge j (PState (query_states ! j))) =
-      Some (raws ! j)"
-  proof -
-    have lifted:
-      "fmlookup (HashMap attacker_state)
-        (QueryIndexChallenge
-          (PQueryCounter (query_states ! j))
-          (PState (query_states ! j))) =
-        Some (raws ! j)"
-      by (rule hash_extension_lookup[OF lookup_start])
-        (use zero_fields in simp)
-    show ?thesis
-      using lifted counter_j by simp
-  qed
   have active:
     "hash_state_relation_active
       (zero_round_absorbed_query_relation_bounded
@@ -228,22 +117,11 @@ proof -
       (raws ! j)"
     by (rule zero_round_absorbed_query_relation_bounded_activeI[
       OF map_bound clean no_initial])
-      (use zero_fields header_props shape outcome_props raws_in j_bound
+      (use zero_fields header_props trace_len alpha_len composition_len raw_len raws_in j_bound
         lookup_final no_merkle_actual prefix_le in auto)
-  have inactive_initial:
-    "\<not> hash_state_relation_active
-      (zero_round_absorbed_query_relation_bounded
-        (ro_checked_staged_transcript_hash_query_budget_for budgets))
-      (HashMap adversary_initial_state)
-      (QueryIndexChallenge j (PState (query_states ! j)))
-      (raws ! j)"
-    unfolding hash_state_relation_active_def adversary_initial_state_def
-    by simp
-  show ?thesis
-    unfolding hash_state_relation_transition_def
-    using active inactive_initial by blast
+  show ?thesis unfolding hash_state_relation_transition_def
+    using active inactive by blast
 qed
-
 
 definition ro_checked_staged_zero_round_prequery_side_event
 where
@@ -264,9 +142,8 @@ lemma ro_checked_staged_zero_round_prequery_some_imp_side_event:
     and outcome:
       "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
           attacker_state)) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and prequery:
@@ -279,66 +156,35 @@ lemma ro_checked_staged_zero_round_prequery_some_imp_side_event:
       (Some ((((prefix, prefix_state), data, query_start, raws, query_states),
         attacker_state)))"
 proof -
-  show ?thesis
-  proof (cases "hash_map_output_collision attacker_state")
-    case True
-    then show ?thesis
-      unfolding ro_checked_staged_zero_round_prequery_side_event_def
-        final_hash_collision_event_def
-      by simp
-  next
-    case clean: False
-    show ?thesis
-    proof (cases
-        "PState adversary_initial_state \<in>
-          hash_map_output_values attacker_state")
-      case True
-      then obtain x where final_lookup:
-        "fmlookup (HashMap attacker_state) x =
-          Some (PState adversary_initial_state)"
-        unfolding hash_map_output_values_def by blast
-      have initial_lookup:
-        "fmlookup (HashMap adversary_initial_state) x = None"
-        unfolding adversary_initial_state_def by simp
-      have initial_hit:
-        "hash_map_new_output_hit {PState adversary_initial_state}
-          adversary_initial_state attacker_state"
-        unfolding hash_map_new_output_hit_def
-        using initial_lookup final_lookup by blast
-      then show ?thesis
-        unfolding ro_checked_staged_zero_round_prequery_side_event_def
-          hash_new_output_hit_event_def
-        by simp
-    next
-      case no_initial: False
-      show ?thesis
-      proof (cases
-          "hash_map_new_output_hit
-            (ro_zero_round_first_root_prefix_merkle_targets
-              prefix prefix_state)
-            prefix_state attacker_state")
-        case True
-        then show ?thesis
-          unfolding ro_checked_staged_zero_round_prequery_side_event_def
-            ro_checked_staged_zero_round_prefix_merkle_target_hit_def
-          by simp
-      next
-        case no_merkle: False
-        have relation:
-          "hash_state_relation_transition
+  have initial_hit:
+      "PState adversary_initial_state \<in> hash_map_output_values attacker_state \<Longrightarrow>
+       hash_map_new_output_hit {PState adversary_initial_state}
+         adversary_initial_state attacker_state"
+    unfolding hash_map_output_values_def hash_map_new_output_hit_def
+    by auto
+  have relation:
+      "hash_state_relation_transition
             (zero_round_absorbed_query_relation_bounded
-              (ro_checked_staged_transcript_hash_query_budget_for budgets))
+        (ro_checked_staged_transcript_hash_query_budget_for budgets))
             (HashMap adversary_initial_state)
             (HashMap attacker_state)"
-          by (rule zero_round_prequery_bad_imp_budgeted_relation_transition[
-            OF zero wf controlled outcome prequery clean no_initial no_merkle])
-        then show ?thesis
-          unfolding ro_checked_staged_zero_round_prequery_side_event_def
-            hash_state_relation_transition_event_def
-          by simp
-      qed
-    qed
-  qed
+    if clean: "\<not> hash_map_output_collision attacker_state"
+      and no_initial:
+        "PState adversary_initial_state \<notin> hash_map_output_values attacker_state"
+      and no_merkle:
+        "\<not> hash_map_new_output_hit
+          (ro_zero_round_first_root_prefix_merkle_targets prefix prefix_state) prefix_state attacker_state"
+    by (rule zero_round_prequery_bad_imp_budgeted_relation_transition[
+      OF zero wf controlled outcome prequery clean no_initial no_merkle])
+  show ?thesis
+    using initial_hit relation
+    unfolding
+      ro_checked_staged_zero_round_prequery_side_event_def
+      final_hash_collision_event_def
+      hash_new_output_hit_event_def
+      ro_checked_staged_zero_round_prefix_merkle_target_hit_def
+      hash_state_relation_transition_event_def
+    by auto
 qed
 
 lemma ro_checked_staged_zero_round_prequery_imp_side_event:
@@ -347,9 +193,8 @@ lemma ro_checked_staged_zero_round_prequery_imp_side_event:
     and controlled: "staged_adversary_controlled budgets A"
     and support:
       "out \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and prequery:
@@ -358,37 +203,18 @@ lemma ro_checked_staged_zero_round_prequery_imp_side_event:
   shows "ro_checked_staged_zero_round_prequery_side_event budgets out"
 proof (cases out)
   case None
-  then show ?thesis
-    using prequery
-    unfolding ro_query_head_dependent_query_start_prequery_hit_def
-    by simp
+  then show ?thesis using prequery
+    unfolding ro_query_head_dependent_query_start_prequery_hit_def by simp
 next
   case (Some packed)
-  obtain prefix prefix_state data query_start raws query_states
-      attacker_state where packed_eq:
-    "packed =
-      (((prefix, prefix_state), data, query_start, raws, query_states),
-        attacker_state)"
+  obtain prefix prefix_state data query_start raws query_states attacker_state where
+    packed: "packed = (((prefix, prefix_state), data, query_start, raws, query_states), attacker_state)"
     by (cases packed) (auto split: prod.splits)
-  have outcome:
-    "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
-        attacker_state)) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
-            A)
-          adversary_initial_state)"
-    using support unfolding Some packed_eq .
-  have prequery':
-    "ro_query_head_dependent_query_start_prequery_hit
-      ro_actual_query_zero_round_bad_query_lists
-      (Some ((((prefix, prefix_state), data, query_start, raws, query_states),
-        attacker_state)))"
-    using prequery unfolding Some packed_eq .
   show ?thesis
-    unfolding Some packed_eq
+    unfolding Some packed
     by (rule ro_checked_staged_zero_round_prequery_some_imp_side_event[
-      OF zero wf controlled outcome prequery'])
+          OF zero wf controlled])
+      (use support prequery in \<open>simp only: Some packed\<close>)+
 qed
 
 definition ro_checked_staged_zero_round_prequery_error
@@ -396,14 +222,14 @@ where
   "ro_checked_staged_zero_round_prequery_error budgets =
     (let q = ro_checked_staged_transcript_hash_query_budget_for budgets
      in hash_collision_budget_value 0 q +
-       nnreal q / nnreal size +
+       real q / real size +
        ro_checked_staged_zero_round_prefix_merkle_target_error budgets +
-       nnreal
+       real
          (q *
            (query_raw_preimage_card_envelope
                (query_sample_space_size - 1) +
              (5 * q + 2))) /
-         nnreal size)"
+         real size)"
 
 lemma wp_ro_checked_staged_zero_round_prequery_bound:
   assumes zero: "ceil_log clength = 0"
@@ -441,7 +267,7 @@ proof -
   proof (rule wp_event_mono_on_support)
     fix out
     assume support:
-      "out \<in> set_dist (execute ?M adversary_initial_state)"
+      "out \<in> set_pmf (?M adversary_initial_state)"
       and prequery: "?Prequery out"
     show "ro_checked_staged_zero_round_prequery_side_event budgets out"
       by (rule ro_checked_staged_zero_round_prequery_imp_side_event[
@@ -465,7 +291,7 @@ proof -
         OF wf controlled])
   have initial:
     "wp_event ?M ?Initial adversary_initial_state \<le>
-      nnreal ?q / nnreal size"
+      real ?q / real size"
     by (rule
       wp_ro_checked_staged_transcript_program_with_first_root_initial_target_bound_all_rounds[
         OF wf controlled])
@@ -476,12 +302,12 @@ proof -
       OF zero wf controlled])
   have relation:
     "wp_event ?M ?Relation adversary_initial_state \<le>
-      nnreal
+      real
         (?q *
           (query_raw_preimage_card_envelope
               (query_sample_space_size - 1) +
             (5 * ?q + 2))) /
-        nnreal size"
+        real size"
     by (rule wp_ro_checked_staged_transcript_zero_round_bounded_relation[
       OF wf controlled])
   show ?thesis
@@ -496,7 +322,6 @@ proof -
     done
 qed
 
-
 lemma
   wp_ro_checked_staged_transcript_program_zero_round_bad_query_fresh_bound:
   assumes zero: "ceil_log clength = 0"
@@ -507,15 +332,15 @@ lemma
       (ro_query_head_dependent_query_index_list_fresh_hit
         ro_actual_query_zero_round_bad_query_lists)
       s
-    \<le> nnreal ((query_sample_space_size - 1) ^ rounds) *
-      (nnreal (query_raw_preimage_card_envelope 1) / nnreal size) ^ rounds"
+    \<le> real ((query_sample_space_size - 1) ^ rounds) *
+      (real (query_raw_preimage_card_envelope 1) / real size) ^ rounds"
 proof (rule
     wp_ro_checked_staged_transcript_query_head_dependent_fresh_bound)
   fix prefix prefix_state data query_start t
   assume
     "Some (((prefix, prefix_state), data, query_start), t) \<in>
-      set_dist
-        (execute (ro_checked_staged_first_root_query_head_program A) s)"
+      set_pmf
+        ((ro_checked_staged_first_root_query_head_program A) s)"
   show
     "ro_actual_query_zero_round_bad_query_lists
         prefix prefix_state data query_start
@@ -525,8 +350,8 @@ next
   fix prefix prefix_state data query_start t
   assume
     "Some (((prefix, prefix_state), data, query_start), t) \<in>
-      set_dist
-        (execute (ro_checked_staged_first_root_query_head_program A) s)"
+      set_pmf
+        ((ro_checked_staged_first_root_query_head_program A) s)"
   show
     "card
         (ro_actual_query_zero_round_bad_query_lists
@@ -539,8 +364,8 @@ lemma ro_checked_staged_first_root_query_head_program_zero_output_lengths:
   assumes zero: "ceil_log clength = 0"
     and outcome:
       "Some (((prefix, prefix_state), data, query_start), t) \<in>
-        set_dist
-          (execute (ro_checked_staged_first_root_query_head_program A) s)"
+        set_pmf
+          ((ro_checked_staged_first_root_query_head_program A) s)"
   shows
     "length (staged_trace_fri_roots data) = ceil_log clength \<and>
       length (staged_composition_fri_roots data) \<le>
@@ -548,13 +373,12 @@ lemma ro_checked_staged_first_root_query_head_program_zero_output_lengths:
 proof -
   from outcome obtain prefix_final where after:
     "Some (data, query_start) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_after_first_trace_fri_root_prefix_program A
+      set_pmf
+        ((ro_checked_staged_after_first_trace_fri_root_prefix_program A
             prefix)
           prefix_final)"
     unfolding ro_checked_staged_first_root_query_head_program_def
-    by (auto elim!: set_dist_bindE split: prod.splits)
+    by (auto elim!: set_pmf_bindE split: prod.splits)
   show ?thesis
     by (rule
       ro_checked_staged_after_first_trace_fri_root_prefix_program_zero_output_lengths[
@@ -583,9 +407,8 @@ proof (rule wp_ro_query_head_dependent_query_phase_relation_hit_bound[
   fix prefix prefix_state data query_start t
   assume
     "Some (((prefix, prefix_state), data, query_start), t) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_first_root_query_head_program A)
+      set_pmf
+        ((ro_checked_staged_first_root_query_head_program A)
           adversary_initial_state)"
   show
     "query_index_raw_list_relation_fiber_bound
@@ -601,9 +424,8 @@ next
   fix prefix prefix_state data query_start t
   assume head:
     "Some (((prefix, prefix_state), data, query_start), t) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_first_root_query_head_program A)
+      set_pmf
+        ((ro_checked_staged_first_root_query_head_program A)
           adversary_initial_state)"
   show "length (staged_trace_fri_roots data) = ceil_log clength"
     using
@@ -614,9 +436,8 @@ next
   fix prefix prefix_state data query_start t
   assume head:
     "Some (((prefix, prefix_state), data, query_start), t) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_first_root_query_head_program A)
+      set_pmf
+        ((ro_checked_staged_first_root_query_head_program A)
           adversary_initial_state)"
   show
     "length (staged_composition_fri_roots data) \<le>
@@ -630,8 +451,8 @@ qed
 definition ro_checked_staged_zero_round_bad_actual_query_error
 where
   "ro_checked_staged_zero_round_bad_actual_query_error budgets =
-    nnreal ((query_sample_space_size - 1) ^ rounds) *
-      (nnreal (query_raw_preimage_card_envelope 1) / nnreal size) ^ rounds +
+    real ((query_sample_space_size - 1) ^ rounds) *
+      (real (query_raw_preimage_card_envelope 1) / real size) ^ rounds +
     ro_checked_staged_zero_round_prequery_error budgets +
     hash_relation_budget_value
       (rounds *
@@ -673,8 +494,8 @@ proof -
       OF wf controlled])
   have fresh:
     "wp_event ?M ?Fresh adversary_initial_state \<le>
-      nnreal ((query_sample_space_size - 1) ^ rounds) *
-        (nnreal (query_raw_preimage_card_envelope 1) / nnreal size) ^ rounds"
+      real ((query_sample_space_size - 1) ^ rounds) *
+        (real (query_raw_preimage_card_envelope 1) / real size) ^ rounds"
     by (rule
       wp_ro_checked_staged_transcript_program_zero_round_bad_query_fresh_bound[
         OF zero])
@@ -702,5 +523,5 @@ proof -
 qed
 
 end
-end
 
+end

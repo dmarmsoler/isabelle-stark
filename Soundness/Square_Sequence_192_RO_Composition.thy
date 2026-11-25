@@ -1,4 +1,8 @@
-(*  License: BSD-3-Clause *)
+(*  Title:      Square_Sequence_192_RO_Composition.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 theory Square_Sequence_192_RO_Composition
   imports RO_Honest_Composition_Reconstruction Square_Sequence_192_RO_Header
 begin
@@ -134,8 +138,8 @@ lemma square_ro_composition_terminal_degree:
   by simp
 
 lemma square_ro_composition_root_reconstruction:
-  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
   shows "wp (square_ro_composition_root bs) Q u =
     wp (protocol_create (square_ro_composition_layer as bs) \<bind> (\<lambda>tree. return (value tree))) Q u"
@@ -145,8 +149,8 @@ lemma square_ro_composition_root_reconstruction:
   by (simp add: wp_bind wp_return square_ro_commitment_header)
 
 lemma square_ro_composition_final_reconstruction:
-  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
   shows "wp (square_ro_composition_final bs) Q u =
     Q (Some (hd (square_ro_composition_layer as bs),u))"
@@ -156,26 +160,25 @@ lemma square_ro_composition_final_reconstruction:
   by (simp add: wp_bind wp_return square_ro_commitment_header)
 
 lemma square_ro_composition_root_outcome:
-  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
-    and out: "Some (r,v) \<in> set_dist (execute (square_ro_composition_root bs) u)"
+    and out: "Some (r,v) \<in> set_pmf ((square_ro_composition_root bs) u)"
   shows "u \<le> v \<and> (\<exists>tree. protocol_created_tree (square_ro_composition_layer as bs) tree v \<and> value tree=r)"
 proof -
-  have mapped: "Some (r,v) \<in> set_dist (execute
-    (protocol_create (square_ro_composition_layer as bs) \<bind> (\<lambda>tree. return (value tree))) u)"
+  have mapped: "Some (r,v) \<in> set_pmf ((protocol_create (square_ro_composition_layer as bs) \<bind> (\<lambda>tree. return (value tree))) u)"
     by (rule s.wp_equality_support[OF square_ro_composition_root_reconstruction[OF prefix ext] out])
   obtain tree where root: "value tree=r" and
-    tree: "Some (tree,v) \<in> set_dist (execute (protocol_create (square_ro_composition_layer as bs)) u)"
-    using mapped by (auto elim!: s.set_dist_bindE)
+    tree: "Some (tree,v) \<in> set_pmf ((protocol_create (square_ro_composition_layer as bs)) u)"
+    using mapped by (auto elim!: set_pmf_bindE)
   show ?thesis using protocol_create_outcome[OF tree] root by blast
 qed
 
 lemma square_ro_composition_final_outcome:
-  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,tbs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
-    and out: "Some (cv,v) \<in> set_dist (execute (square_ro_composition_final bs) u)"
+    and out: "Some (cv,v) \<in> set_pmf ((square_ro_composition_final bs) u)"
   shows "cv=hd (square_ro_composition_layer as bs) \<and> v=u"
 proof -
   have eq: "wp (square_ro_composition_final bs) Q u =
@@ -229,14 +232,12 @@ qed
 
 lemma square_ro_commitment_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-  shows "None \<notin> dom (dist (execute
-    (s.ro_commitment_prefix square_ro_commitment_callbacks) s.adversary_initial_state))"
+  shows "None \<notin> set_pmf ((s.ro_commitment_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
 proof -
   have roots: "s.hash_only_ro 1572880
     (composition_fri_root_stage square_ro_commitment_callbacks dg i bs)" for dg i bs
     by (simp add: square_ro_commitment_callbacks_def square_ro_composition_root_hash_only)
-  have finals: "None \<notin> dom (dist (execute
-    (composition_final_stage square_ro_commitment_callbacks dg bs) u))" for dg bs u
+  have finals: "None \<notin> set_pmf ((composition_final_stage square_ro_commitment_callbacks dg bs) u)" for dg bs u
     by (simp add: square_ro_commitment_callbacks_def
       s.hash_only_ro_no_failure[OF square_ro_composition_final_hash_only])
   have dg_stage: "degree_stage square_ro_commitment_callbacks as =
@@ -276,11 +277,11 @@ lemma square_ro_commitment_callback_budgets:
 
 
 lemma square_ro_composition_chain_authenticated:
-  assumes prefix: "Some ((fr,trs,tbs,tf,as),h) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,trs,tbs,tf,as),h) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
     and ext: "h \<le> u"
-    and out: "Some ((rs,bs'),v) \<in> set_dist
-      (execute (s.ro_staged_composition_fri_program square_ro_commitment_callbacks dg i n bs) u)"
+    and out: "Some ((rs,bs'),v) \<in> set_pmf
+      ((s.ro_staged_composition_fri_program square_ro_commitment_callbacks dg i n bs) u)"
   shows "u \<le> v \<and> (\<exists>cs. bs'=bs@cs \<and> length cs=n \<and> length rs=n \<and>
     (\<forall>j<n. \<exists>tree. protocol_created_tree (square_ro_composition_layer as (bs@take j cs)) tree v
       \<and> value tree=rs!j))"
@@ -291,14 +292,14 @@ proof (induction n arbitrary: i bs u rs bs' v)
 next
   case (Suc n)
   obtain r s1 s2 b s3 rest where
-    rout: "Some (r,s1) \<in> set_dist (execute (square_ro_composition_root bs) u)"
-    and rec: "Some ((),s2) \<in> set_dist (execute (s.ro_record_staged_message r) s1)"
-    and recv: "Some (b,s3) \<in> set_dist (execute s.receive_composition_fri_challenge s2)"
-    and tail: "Some ((rest,bs'),v) \<in> set_dist
-      (execute (s.ro_staged_composition_fri_program square_ro_commitment_callbacks dg (Suc i) n (bs@[b])) s3)"
+    rout: "Some (r,s1) \<in> set_pmf ((square_ro_composition_root bs) u)"
+    and rec: "Some ((),s2) \<in> set_pmf ((s.ro_record_staged_message r) s1)"
+    and recv: "Some (b,s3) \<in> set_pmf (s.receive_composition_fri_challenge s2)"
+    and tail: "Some ((rest,bs'),v) \<in> set_pmf
+      ((s.ro_staged_composition_fri_program square_ro_commitment_callbacks dg (Suc i) n (bs@[b])) s3)"
     and rs: "rs=r#rest"
     using Suc.prems(2)
-    by (auto simp: square_ro_commitment_callbacks_def elim!: s.set_dist_bindE split: prod.splits)
+    by (auto simp: square_ro_commitment_callbacks_def elim!: set_pmf_bindE split: prod.splits)
   note root = square_ro_composition_root_outcome[OF prefix Suc.prems(1) rout]
   note rec_props = s.ro_record_staged_message_absorb_lookup_state[OF rec]
   note recv_props = s.receive_composition_fri_challenge_outcome[OF recv]
@@ -329,8 +330,8 @@ qed
 
 lemma square_ro_commitment_prefix_outcome:
   assumes endpoint: "z=a^(2^1023)"
-    and out: "Some (((fr,trs,tbs,tf,as),dg,rs,bs,cv),v) \<in> set_dist
-      (execute (s.ro_commitment_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+    and out: "Some (((fr,trs,tbs,tf,as),dg,rs,bs,cv),v) \<in> set_pmf
+      ((s.ro_commitment_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
   shows "dg=stark_mod_ring_encode (degree (s.cp as p.f_powers)) \<and>
     length rs=ceil_log (stark_mod_ring_decode dg+1) \<and>
     length bs=ceil_log (stark_mod_ring_decode dg+1) \<and>
@@ -348,17 +349,16 @@ proof -
     square_ro_composition_final bs" for dg bs
     by (simp add: square_ro_commitment_callbacks_def)
   obtain h u w w' where
-    prefix: "Some ((fr,trs,tbs,tf,as),h) \<in> set_dist
-      (execute (s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
-    and drec: "Some ((),u) \<in> set_dist (execute (s.ro_record_staged_message dg) h)"
-    and chain: "Some ((rs,bs),w) \<in> set_dist (execute
-      (s.ro_staged_composition_fri_program square_ro_commitment_callbacks dg 0
+    prefix: "Some ((fr,trs,tbs,tf,as),h) \<in> set_pmf
+      ((s.ro_header_prefix square_ro_commitment_callbacks) s.adversary_initial_state)"
+    and drec: "Some ((),u) \<in> set_pmf ((s.ro_record_staged_message dg) h)"
+    and chain: "Some ((rs,bs),w) \<in> set_pmf ((s.ro_staged_composition_fri_program square_ro_commitment_callbacks dg 0
         (ceil_log (stark_mod_ring_decode dg+1)) []) u)"
-    and final: "Some (cv,w') \<in> set_dist (execute (square_ro_composition_final bs) w)"
-    and frec: "Some ((),v) \<in> set_dist (execute (s.ro_record_staged_message cv) w')"
+    and final: "Some (cv,w') \<in> set_pmf ((square_ro_composition_final bs) w)"
+    and frec: "Some ((),v) \<in> set_pmf ((s.ro_record_staged_message cv) w')"
     and dg: "dg=stark_mod_ring_encode (degree (s.cp as p.f_powers))"
     using out unfolding s.ro_commitment_prefix_def
-    by (auto simp: degree_cb final_cb assert_def elim!: s.set_dist_bindE split: prod.splits if_splits)
+    by (auto simp: degree_cb final_cb assert_def elim!: set_pmf_bindE split: prod.splits if_splits)
   have hu: "h \<le> u" using s.ro_record_staged_message_absorb_lookup_state[OF drec] by simp
   have chain_props: "u \<le> w \<and> length bs=ceil_log (stark_mod_ring_decode dg+1) \<and>
       length rs=ceil_log (stark_mod_ring_decode dg+1) \<and>

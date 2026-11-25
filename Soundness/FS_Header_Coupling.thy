@@ -1,17 +1,13 @@
-(* Title: Stark/FS_Header_Coupling.thy
-   License: BSD-3-Clause *)
+(*  Title:      FS_Header_Coupling.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Header_Coupling
-  imports FS_Query_Phase_Prescan
+  imports
+  "Stark.FS_Private_Randomness_Normalization"
 begin
-
-section \<open>Chronological header read and record coupling\<close>
-
-text \<open>This proof-side relation compares the existing reader and recorder over
-  every initial channel, oracle cache, transcript suffix and postcondition.
-  Recording appends words whereas reading consumes them; the final relation
-  restores only the unread transcript. Cursor, counters and the complete oracle
-  map agree. Failure mass is retained without a freshness or clean-map premise.\<close>
 
 context soundness
 begin
@@ -81,32 +77,19 @@ lemma fs_header_coupling_assert:
 
 lemma fs_wp_const:
   "wp m (\<lambda>_. c) s=c"
-  by (simp add: wp_def fs_expect_const)
+  by (simp add: wp_def nn_integral_const)
 
 lemma fs_header_coupling_fail:
   "fs_header_coupling xs throw throw"
   by (simp add: fs_header_coupling_def wp_throw)
 
-
 lemma fs_header_coupling_read_bind:
   assumes tail: "fs_header_coupling xs (k x) writer"
   shows "fs_header_coupling (x#xs) (protocol_absorb_read \<bind> k)
     (ro_record_staged_message x \<bind> (\<lambda>_. writer))"
-proof (unfold fs_header_coupling_def, intro allI)
-  fix s rest F
-  have rw: "wp protocol_absorb_read G (s\<lparr>PTranscript:=x#ys\<rparr>) =
-    wp (ro_record_staged_message x)
-      (\<lambda>out. case out of None \<Rightarrow> G None
-       | Some(_,t) \<Rightarrow> G(Some(x,t\<lparr>PTranscript:=ys\<rparr>))) s" for G ys
-    using fs_header_coupling_read[of x]
-    by (simp add: fs_header_coupling_def wp_bind wp_return
-      cong: option.case_cong prod.case_cong)
-  show "wp (protocol_absorb_read \<bind> k) F (s\<lparr>PTranscript:=(x#xs)@rest\<rparr>) =
-    wp (ro_record_staged_message x \<bind> (\<lambda>_. writer))
-     (\<lambda>out. case out of None \<Rightarrow> F None | Some(y,t) \<Rightarrow> F(Some(y,t\<lparr>PTranscript:=rest\<rparr>))) s"
-    using tail unfolding fs_header_coupling_def
-    by (simp add: wp_bind rw cong: option.case_cong prod.case_cong)
-qed
+  by (rule fs_header_coupling_bind_mapped[
+        where xs="[x]" and map_value="\<lambda>_. x", simplified])
+     (rule fs_header_coupling_read, use tail in simp)
 
 lemma fs_option_const [simp]:
   "(case out of None \<Rightarrow> c | Some _ \<Rightarrow> c)=c"
@@ -114,7 +97,7 @@ lemma fs_option_const [simp]:
 
 lemma fs_throw_after:
   "(m \<bind> (\<lambda>_. throw))=throw"
-  by (rule fs_wp_ext)
+  by (rule wp_ext)
     (simp add: wp_bind wp_throw fs_wp_const
       cong: option.case_cong prod.case_cong)
 
@@ -170,12 +153,6 @@ lemma fs_header_guarded_alphas_Cons:
   by (rule arg_cong[where f="\<lambda>k. receive_alpha_challenge \<bind> k"], rule ext)
     (simp add: assert_def sm_bind_assoc fs_throw_after fs_throw_bind split: if_splits)
 
-
-text \<open>The existing builder generates all alpha echoes before the degree
-  callback can reject them. The following equality retains the verifier's
-  failure probability even though a mismatching reader rejects earlier. Failed
-  states are unobservable in the existing option-valued monad.\<close>
-
 lemma fs_header_coupling_alphas:
   "fs_header_coupling supplied
     (mmap(replicate(length supplied) ro_alpha_round))
@@ -213,7 +190,6 @@ next
     by (rule fs_header_coupling_bind[where xs="[]", simplified,
       OF fs_header_coupling_alpha_challenge]) (rule body[unfolded ro_alpha_round_def Let_def])
 qed
-
 
 lemma fs_header_staged_trace_slice:
   assumes select: "\<And>j cs. trace_fri_root_stage A j cs = return(roots!j)"
@@ -256,4 +232,5 @@ next
 qed
 
 end
+
 end

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 2 ] || [ "$1" != pdf ]; then
+  printf 'Usage: %s pdf DOCUMENT_VARIANT\n' "$0" >&2
+  exit 2
+fi
+
+root_name=root
+if [ -f "root_$2.tex" ]; then
+  root_name="root_$2"
+fi
+
+# Repeat LuaLaTeX until contents and cross-reference page numbers stabilize.
+exec latexmk -norc -lualatex \
+  "-pdflualatex=${ISABELLE_LUALATEX:-lualatex} %O %S" \
+  -halt-on-error -file-line-error "$root_name.tex"

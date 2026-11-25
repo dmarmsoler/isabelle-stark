@@ -1,11 +1,12 @@
-(*  Title:      Stark/Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_Fiber.thy
+(*  Title:      Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_Fiber.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_Fiber
-  imports Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Exact
+  imports
+  "Stark.Soundness_Core_Base"
 begin
 
 context soundness
@@ -85,7 +86,6 @@ lemma composition_alpha_selected_root_has_nonzero:
   unfolding composition_alpha_root_good_def
   by blast
 
-
 definition composition_alpha_nonzero_positions
 where
   "composition_alpha_nonzero_positions f =
@@ -162,7 +162,6 @@ proof (rule ccontr)
     using pivot_lt by simp
 qed
 
-
 lemma common_denominator_constraint_root_residual_scale:
   "common_denominator_constraint_root_residual f r (a, entry) =
     a * common_denominator_constraint_root_residual f r (1, entry)"
@@ -220,6 +219,12 @@ proof -
     by auto
 qed
 
+lemma common_denominator_composition_root_residual_weighted_sum:
+ assumes len: "length as=length spec"
+ shows "common_denominator_composition_root_residual f as r =
+   (\<Sum>i<length spec. as!i*common_denominator_constraint_root_residual f r (1,spec!i))"
+ unfolding common_denominator_composition_root_residual_sum_nth[OF len]
+ by (simp only: atLeast0LessThan) (intro sum.cong refl, rule common_denominator_constraint_root_residual_scale)
 
 lemma composition_trace_bad_alpha_pivot_prefix_unique:
   assumes as_bad:
@@ -239,122 +244,25 @@ lemma composition_trace_bad_alpha_pivot_prefix_unique:
      bs ! composition_alpha_pivot
         (low_degree_trace_witness trace_table)"
 proof -
-  let ?f = "low_degree_trace_witness trace_table"
-  let ?r = "composition_alpha_selected_root ?f"
-  let ?i = "composition_alpha_pivot ?f"
-  let ?C =
-    "common_denominator_constraint_root_residual ?f ?r
-      (1, spec ! ?i)"
-  let ?B_as =
-    "\<Sum>j\<in>{0..<length spec} - {?i}.
-      common_denominator_constraint_root_residual ?f ?r
-        (as ! j, spec ! j)"
-  let ?B_bs =
-    "\<Sum>j\<in>{0..<length spec} - {?i}.
-      common_denominator_constraint_root_residual ?f ?r
-        (bs ! j, spec ! j)"
-  have violated: "violated_constraints ?f \<noteq> {}"
-    by (rule composition_trace_bad_alpha_space_violated[OF as_bad])
-  have i_bound: "?i < length spec"
-    by (rule composition_alpha_pivot_bound[OF violated])
-  have C_nonzero: "?C \<noteq> 0"
-    by (rule composition_alpha_pivot_nonzero[OF violated])
-  have len_as: "length as = length spec"
-    by (rule composition_trace_bad_alpha_space_length[OF as_bad])
-  have len_bs: "length bs = length spec"
-    by (rule composition_trace_bad_alpha_space_length[OF bs_bad])
-  have zero_as:
-      "common_denominator_composition_root_residual ?f as ?r = 0"
-    by (rule
-      composition_trace_bad_alpha_space_selected_root_zero[OF as_bad])
-  have zero_bs:
-      "common_denominator_composition_root_residual ?f bs ?r = 0"
-    by (rule
-      composition_trace_bad_alpha_space_selected_root_zero[OF bs_bad])
-  have outside_terms:
-    "\<And>j. j \<in> {0..<length spec} - {?i} \<Longrightarrow>
-      common_denominator_constraint_root_residual ?f ?r
-        (as ! j, spec ! j) =
-      common_denominator_constraint_root_residual ?f ?r
-        (bs ! j, spec ! j)"
-  proof -
-    fix j
-    assume j_in: "j \<in> {0..<length spec} - {?i}"
-    then have j_bound: "j < length spec"
-      and j_ne: "j \<noteq> ?i"
-      by simp_all
-    show
-      "common_denominator_constraint_root_residual ?f ?r
-          (as ! j, spec ! j) =
-       common_denominator_constraint_root_residual ?f ?r
-          (bs ! j, spec ! j)"
-    proof (cases "j < ?i")
-      case True
-      have as_nth: "as ! j = take ?i as ! j"
-        using True by simp
-      have bs_nth: "bs ! j = take ?i bs ! j"
-        using True by simp
-      have "as ! j = bs ! j"
-        using prefix_eq as_nth bs_nth by simp
-      then show ?thesis by simp
-    next
-      case False
-      then have i_lt_j: "?i < j"
-        using j_ne by linarith
-      have coeff_zero:
-          "common_denominator_constraint_root_residual ?f ?r
-            (1, spec ! j) = 0"
-        by (rule composition_alpha_after_pivot_zero[
-              OF violated i_lt_j j_bound])
-      have as_scale:
-          "common_denominator_constraint_root_residual ?f ?r
-              (as ! j, spec ! j) =
-            (as ! j) *
-              common_denominator_constraint_root_residual ?f ?r
-                (1, spec ! j)"
-        by (rule common_denominator_constraint_root_residual_scale)
-      have bs_scale:
-          "common_denominator_constraint_root_residual ?f ?r
-              (bs ! j, spec ! j) =
-            (bs ! j) *
-              common_denominator_constraint_root_residual ?f ?r
-                (1, spec ! j)"
-        by (rule common_denominator_constraint_root_residual_scale)
-      show ?thesis
-        using as_scale bs_scale coeff_zero by simp
-    qed
-  qed
-  have B_eq: "?B_as = ?B_bs"
-    by (intro sum.cong refl outside_terms)
-  have split_as:
-      "common_denominator_composition_root_residual ?f as ?r =
-        common_denominator_constraint_root_residual ?f ?r
-          (as ! ?i, spec ! ?i) + ?B_as"
-    by (rule common_denominator_composition_root_residual_split_index[
-          OF len_as i_bound])
-  have split_bs:
-      "common_denominator_composition_root_residual ?f bs ?r =
-        common_denominator_constraint_root_residual ?f ?r
-          (bs ! ?i, spec ! ?i) + ?B_bs"
-    by (rule common_denominator_composition_root_residual_split_index[
-          OF len_bs i_bound])
-  have as_scale:
-      "common_denominator_constraint_root_residual ?f ?r
-          (as ! ?i, spec ! ?i) = (as ! ?i) * ?C"
-    by (rule common_denominator_constraint_root_residual_scale)
-  have bs_scale:
-      "common_denominator_constraint_root_residual ?f ?r
-          (bs ! ?i, spec ! ?i) = (bs ! ?i) * ?C"
-    by (rule common_denominator_constraint_root_residual_scale)
-  have equation_as: "?C * (as ! ?i) + ?B_as = 0"
-    using split_as zero_as as_scale
-    by (simp add: mult.commute)
-  have equation_bs: "?C * (bs ! ?i) + ?B_as = 0"
-    using split_bs zero_bs B_eq bs_scale
-    by (simp add: mult.commute)
-  show ?thesis
-    by (rule linear_equation_solution_unique[
-          OF C_nonzero equation_as equation_bs])
+ let ?f="low_degree_trace_witness trace_table"
+ let ?r="composition_alpha_selected_root ?f"
+ let ?i="composition_alpha_pivot ?f"
+ let ?c="\<lambda>j. common_denominator_constraint_root_residual ?f ?r (1,spec!j)"
+ have violated: "violated_constraints ?f\<noteq>{}" by (rule composition_trace_bad_alpha_space_violated[OF as_bad])
+ have as_len: "length as=length spec" by (rule composition_trace_bad_alpha_space_length[OF as_bad])
+ have bs_len: "length bs=length spec" by (rule composition_trace_bad_alpha_space_length[OF bs_bad])
+ have first: "(\<Sum>j<length spec. as!j*?c j)=0"
+   using composition_trace_bad_alpha_space_selected_root_zero[OF as_bad]
+     common_denominator_composition_root_residual_weighted_sum[OF as_len, where f="?f" and r="?r"] by simp
+ have second: "(\<Sum>j<length spec. bs!j*?c j)=0"
+   using composition_trace_bad_alpha_space_selected_root_zero[OF bs_bad]
+     common_denominator_composition_root_residual_weighted_sum[OF bs_len, where f="?f" and r="?r"] by simp
+ have prefix: "as!j=bs!j" if "j<?i" for j
+   using arg_cong[OF prefix_eq, where f="\<lambda>xs. xs!j"] that by simp
+ show ?thesis
+   by (rule Constraint_Composition_Algebra.linear_combination_prefix_unique[
+       OF composition_alpha_pivot_bound[OF violated] composition_alpha_pivot_nonzero[OF violated]
+         composition_alpha_after_pivot_zero[OF violated] prefix first second])
 qed
 
 
@@ -371,58 +279,10 @@ where
 lemma composition_trace_bad_alpha_pivot_values_card_le_one:
   "card
       (composition_trace_bad_alpha_pivot_values trace_table prefix) \<le> 1"
-proof (cases
-    "composition_trace_bad_alpha_pivot_values trace_table prefix = {}")
-  case True
-  then show ?thesis by simp
-next
-  case False
-  then obtain y0 where y0:
-      "y0 \<in> composition_trace_bad_alpha_pivot_values trace_table prefix"
-    by blast
-  have subset:
-      "composition_trace_bad_alpha_pivot_values trace_table prefix \<subseteq> {y0}"
-  proof
-    fix y
-    assume y:
-        "y \<in> composition_trace_bad_alpha_pivot_values trace_table prefix"
-    from y0 obtain as0 where
-      as0_bad: "as0 \<in> composition_trace_bad_alpha_space trace_table"
-      and as0_prefix:
-        "take
-          (composition_alpha_pivot
-            (low_degree_trace_witness trace_table)) as0 = prefix"
-      and y0_eq:
-        "y0 = as0 ! composition_alpha_pivot
-          (low_degree_trace_witness trace_table)"
-      unfolding composition_trace_bad_alpha_pivot_values_def
-      by blast
-    from y obtain as where
-      as_bad: "as \<in> composition_trace_bad_alpha_space trace_table"
-      and as_prefix:
-        "take
-          (composition_alpha_pivot
-            (low_degree_trace_witness trace_table)) as = prefix"
-      and y_eq:
-        "y = as ! composition_alpha_pivot
-          (low_degree_trace_witness trace_table)"
-      unfolding composition_trace_bad_alpha_pivot_values_def
-      by blast
-    have pivot_eq:
-        "as ! composition_alpha_pivot
-            (low_degree_trace_witness trace_table) =
-         as0 ! composition_alpha_pivot
-            (low_degree_trace_witness trace_table)"
-      by (rule composition_trace_bad_alpha_pivot_prefix_unique[
-            OF as_bad as0_bad])
-        (use as_prefix as0_prefix in simp)
-    show "y \<in> {y0}"
-      using y_eq y0_eq pivot_eq by simp
-  qed
-  show ?thesis
-    by (rule order_trans[OF card_mono[of "{y0}" _] _])
-      (use subset in simp_all)
-qed
+unfolding composition_trace_bad_alpha_pivot_values_def
+ by (rule Constraint_Composition_Algebra.prefix_fiber_card_le_one)
+    (rule composition_trace_bad_alpha_pivot_prefix_unique)
+
 
 lemma composition_trace_bad_alpha_pivot_value_member:
   assumes as_bad: "as \<in> composition_trace_bad_alpha_space trace_table"
@@ -437,4 +297,5 @@ lemma composition_trace_bad_alpha_pivot_value_member:
   using as_bad by blast
 
 end
+
 end

@@ -1,4 +1,8 @@
-(*  License: BSD-3-Clause *)
+(*  Title:      Square_Sequence_192_RO_Verifier_Header.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 theory Square_Sequence_192_RO_Verifier_Header
  imports "Stark.RO_Honest_Verifier_Header" "Stark.Square_Sequence_192_RO_Query_Verifier"
 begin
@@ -36,8 +40,8 @@ qed
 
 lemma square_ro_actual_verifier_degree_guard:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
   shows "stark_mod_ring_decode dg\<le>s.maxDegree"
   using square_ro_commitment_prefix_outcome[OF endpoint prefix]
     honest.honest_degree_message_assert_hol[OF square_192_honest_trace_valid[OF endpoint], of as]
@@ -45,8 +49,8 @@ lemma square_ro_actual_verifier_degree_guard:
 
 lemma square_ro_actual_header_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>base"
   shows "wp s.ro_verify_monad Q
     (s.verifier_state_from_adversary base ((fr#trs@[tf]@as@[dg]@crs@[cv])@rest)) =
@@ -65,8 +69,8 @@ lemma square_ro_actual_serialized_header_wp:
     and prefix: "Some(((staged_trace_root data,staged_trace_fri_roots data,
       staged_trace_fri_challenges data,staged_trace_final data,staged_alphas data),
       staged_degree data,staged_composition_fri_roots data,
-      staged_composition_fri_challenges data,staged_composition_final data),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+      staged_composition_fri_challenges data,staged_composition_final data),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>base"
   shows "wp s.ro_verify_monad Q (s.verifier_state_from_adversary base (s.staged_proof_transcript data)) =
     wp (ntimes (s.ro_verifier_query_round_program (staged_trace_root data)
@@ -81,11 +85,11 @@ lemma square_ro_actual_serialized_header_wp:
 
 lemma square_ro_actual_header_first_query_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
-    and query: "Some(raw,u)\<in>set_dist(execute s.receive_query_index_challenge sent)"
-    and opened: "Some(chunk,t)\<in>set_dist(execute (square_ro_query_opening a z raw) u)"
-    and recorded: "Some((),v)\<in>set_dist(execute (s.ro_record_staged_messages chunk) t)"
+    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and query: "Some(raw,u)\<in>set_pmf(s.receive_query_index_challenge sent)"
+    and opened: "Some(chunk,t)\<in>set_pmf((square_ro_query_opening a z raw) u)"
+    and recorded: "Some((),v)\<in>set_pmf((s.ro_record_staged_messages chunk) t)"
     and ext: "v\<le>base"
   shows "wp s.ro_verify_monad Q
     (s.verifier_state_from_adversary base

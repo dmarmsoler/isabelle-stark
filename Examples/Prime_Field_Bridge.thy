@@ -1,4 +1,6 @@
-(*  Title:      Stark/Prime_Field_Bridge.thy
+(*  Title:      Prime_Field_Bridge.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 

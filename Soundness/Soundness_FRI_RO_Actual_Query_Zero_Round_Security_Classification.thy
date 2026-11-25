@@ -1,23 +1,16 @@
-(*  Title:      Stark/Soundness_FRI_RO_Actual_Query_Zero_Round_Security_Classification.thy
+(*  Title:      Soundness_FRI_RO_Actual_Query_Zero_Round_Security_Classification.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Soundness_FRI_RO_Actual_Query_Zero_Round_Security_Classification
-  imports Soundness_FRI_RO_Actual_Query_Zero_Round_Prequery_Bound
+  imports
+  "Stark.Soundness_FRI_First_Root_RO_Actual_Query_Route" "Stark.Soundness_Staged_Query_Prefix" "Stark.Soundness_FRI_RO_Actual_Query_Trace_Composition_Security_Query_Bound" "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_Prequery_Bound"
 begin
-
-text \<open>
-  Security-experiment classification for the zero trace-FRI-round branch.
-  The trace root is fixed by its domain-separated absorption before the
-  remaining header and query challenges.  This layer retains partial openings:
-  it classifies accepted executions without reconstructing a complete table.
-\<close>
 
 context soundness
 begin
-
 
 definition
   ro_absorb_checked_staged_security_zero_round_trace_low_degree
@@ -39,9 +32,8 @@ lemma
     and accepted_out: "accepted out"
     and support:
       "out \<in>
-        set_dist
-          (execute
-            (ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and clean: "\<not> final_hash_collision_event out"
@@ -64,9 +56,8 @@ proof -
       "Some
           (((((prefix, prefix_state), data, query_start, raws, query_states),
               attacker_state), result), final_state) \<in>
-        set_dist
-          (execute
-            (ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     using support out_eq full_eq by simp
@@ -76,15 +67,14 @@ proof -
   have builder_out:
       "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
           attacker_state)) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and verifier_out:
       "Some (result, final_state) \<in>
-        set_dist
-          (execute ro_verify_monad
+        set_pmf
+          (ro_verify_monad
             (verifier_state_from_adversary attacker_state
               (staged_proof_transcript data)))"
     by blast+
@@ -197,7 +187,6 @@ proof -
   qed
 qed
 
-
 lemma
   wp_ro_absorb_checked_staged_security_zero_round_bad_actual_query_bound:
   assumes zero: "ceil_log clength = 0"
@@ -218,4 +207,5 @@ lemma
             OF zero wf controlled]])
 
 end
+
 end

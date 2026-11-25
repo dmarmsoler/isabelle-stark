@@ -1,17 +1,16 @@
+(*  Title:      Soundness_FRI_Authenticated_Global_Chain_Audit.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Authenticated_Global_Chain_Audit
-  imports Stark.Soundness_FRI_Robust_Balanced_Selected_Residual
+  imports
+  "Stark.Soundness_FRI_Robust_Conceptual_Split" "Stark.Soundness_FRI_Conditioned_Authenticated_Bridge" "Stark.Soundness_FRI_Conditioned_Query_Head"
 begin
 
 context soundness
 begin
-
-text \<open>
-  The global residual set below retains every authenticated FRI-layer
-  agreement constraint.  The realizability predicate bundles evidence from an
-  already recorded verifier-compatible chain; it does not assert that an
-  arbitrary conceptual table family can be realized by clean Merkle roots and
-  prefix-fixed random-oracle challenges.
-\<close>
 
 lemma fri_builder_authenticated_chain_residual_at_every_layer:
   fixes d N i :: nat
@@ -310,78 +309,6 @@ proof
     unfolding fri_conditioned_query_lists_def by simp
 qed
 
-lemma card_fri_authenticated_global_residual_query_indices_le_layer:
-  assumes layer_bound: "i < length challenges"
-  shows
-    "card (fri_authenticated_global_residual_query_indices
-        roots challenges layers) \<le>
-      card (fri_conditioned_query_indices roots i
-        (fri_robust_conditioned_agreement_indices challenges layers i))"
-  by (rule card_mono)
-    (use fri_authenticated_global_residual_query_indices_subset_layer[
-      OF layer_bound] in auto)
-
-lemma card_fri_authenticated_global_residual_query_indices_active:
-  assumes eval_power: "clength * scale = 2 ^ N"
-    and rounds_fit: "Suc (length challenges) \<le> N"
-    and lengths: "length challenges = length roots"
-    and active:
-      "i \<in> fri_balanced_residual_active_layers
-        d C roots challenges final_value prefix_state"
-  shows
-    "card (fri_authenticated_global_residual_query_indices roots challenges
-        (fri_builder_conceptual_layers roots prefix_state final_value)) \<le>
-      modulo_preimage_card_envelope query_sample_space_size
-        (length (fri_canonical_domain_at (Suc i)))
-        (length (fri_canonical_domain_at (Suc i)) -
-          fri_balanced_margin C i)"
-proof -
-  have i_bound: "i < length challenges"
-    using active
-    unfolding fri_balanced_residual_active_layers_def by auto
-  have global_le:
-      "card (fri_authenticated_global_residual_query_indices roots challenges
-          (fri_builder_conceptual_layers roots prefix_state final_value)) \<le>
-        card (fri_balanced_residual_layer_query_indices roots challenges
-          (fri_builder_conceptual_layers roots prefix_state final_value) i)"
-    unfolding fri_balanced_residual_layer_query_indices_def
-    by (rule card_fri_authenticated_global_residual_query_indices_le_layer[
-          OF i_bound])
-  have local_le:
-      "card (fri_balanced_residual_layer_query_indices roots challenges
-          (fri_builder_conceptual_layers roots prefix_state final_value) i) \<le>
-        modulo_preimage_card_envelope query_sample_space_size
-          (length (fri_canonical_domain_at (Suc i)))
-          (length (fri_canonical_domain_at (Suc i)) -
-            fri_balanced_margin C i)"
-    by (rule card_fri_balanced_residual_layer_query_indices_active[
-          OF eval_power rounds_fit lengths active])
-  show ?thesis
-    using global_le local_le by linarith
-qed
-
-definition indexed_constraint_intersection ::
-  "nat \<Rightarrow> nat \<Rightarrow> 'a set \<Rightarrow> 'a set"
-where
-  "indexed_constraint_intersection m active A =
-    (\<Inter>i\<in>{..<m}. if i = active then A else UNIV)"
-
-lemma indexed_constraint_intersection_single_restriction:
-  assumes active: "active < m"
-  shows "indexed_constraint_intersection m active A = A"
-proof
-  show "indexed_constraint_intersection m active A \<subseteq> A"
-  proof
-    fix x
-    assume x_in: "x \<in> indexed_constraint_intersection m active A"
-    then show "x \<in> A"
-      using active
-      unfolding indexed_constraint_intersection_def by auto
-  qed
-  show "A \<subseteq> indexed_constraint_intersection m active A"
-    unfolding indexed_constraint_intersection_def by auto
-qed
-
 theorem fri_builder_authenticated_chain_global_residual_rectangle:
   fixes d N :: nat
   assumes chain:
@@ -457,4 +384,5 @@ lemma fri_authenticated_global_chain_realizable_imp_global_rectangle:
     fri_builder_authenticated_chain_global_residual_rectangle)
 
 end
+
 end

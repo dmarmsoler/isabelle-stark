@@ -1,4 +1,6 @@
-(*  Title:      Stark/Soundness_Square_Sequence_192.thy
+(*  Title:      Soundness_Square_Sequence_192.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
@@ -40,7 +42,7 @@ text \<open>The valid-trace conclusions do not depend on a repetition count. A
 
 lemma square_192_semantics:
   fixes a z :: field_192 and combine :: "field_192 \<Rightarrow> field_192 \<Rightarrow> field_192"
-    and et ec em :: prob
+    and et ec em :: real
   shows "soundness.exists_valid_trace field_generator_192 1024 2 field_cardinality_192
       (square_workload_spec 1024 a z) \<longrightarrow> z=a^(2^1023)"
     and "soundness.exists_valid_trace field_generator_192 1024 2 field_cardinality_192

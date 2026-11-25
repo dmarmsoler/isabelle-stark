@@ -1,4 +1,4 @@
-(*  Title:      Stark/Square_Sequence_192_RO_FRI_Verifier.thy
+(*  Title:      Square_Sequence_192_RO_FRI_Verifier.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause

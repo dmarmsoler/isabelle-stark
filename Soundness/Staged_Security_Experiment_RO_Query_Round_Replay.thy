@@ -1,20 +1,21 @@
+(*  Title:      Staged_Security_Experiment_RO_Query_Round_Replay.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Staged_Security_Experiment_RO_Query_Round_Replay
-  imports Staged_Security_Experiment_RO_Query_Synchronization
+  imports
+  "Stark.Staged_Security_Experiment_RO_Checked" "Stark.Staged_Security_Experiment_RO_Query_Synchronization"
 begin
 
 context soundness
 begin
 
-text \<open>
-  Outcome facts for the absorbing verifier are phrased as random-oracle lookup
-  chains in the final map.  They deliberately avoid the legacy deterministic
-  transcript-state fold.
-\<close>
-
 lemma protocol_absorb_read_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
-    "Some (y, t) \<in> set_dist (execute protocol_absorb_read s)"
+    "Some (y, t) \<in> set_pmf (protocol_absorb_read s)"
   obtains xs where
     "PTranscript s = y # xs"
     "PTranscript t = xs"
@@ -25,7 +26,7 @@ proof -
   have transcript_nonempty: "PTranscript s \<noteq> []"
     using outcome
     unfolding protocol_absorb_read_def assert_def
-    by (auto simp: throw_no_outcome elim!: set_dist_bindE)
+    by (auto simp: throw_no_outcome elim!: set_pmf_bindE)
   then obtain x xs where transcript_s: "PTranscript s = x # xs"
     by (cases "PTranscript s") auto
   let ?base = "s\<lparr>PTranscript := []\<rparr>"
@@ -33,8 +34,8 @@ proof -
     using transcript_s by simp
   have outcome':
     "Some (y, t) \<in>
-      set_dist
-        (execute protocol_absorb_read
+      set_pmf
+        (protocol_absorb_read
           (?base\<lparr>PTranscript := x # xs\<rparr>))"
     using outcome start_eq by simp
   from protocol_absorb_read_cons_outcome[OF outcome']
@@ -42,8 +43,8 @@ proof -
     y_eq: "y = x"
     and hash_out:
       "Some (h, u) \<in>
-        set_dist
-          (execute (hash (TranscriptAbsorb (PState ?base) x))
+        set_pmf
+          ((hash (TranscriptAbsorb (PState ?base) x))
             (?base\<lparr>PTranscript := x # xs\<rparr>))"
     and t_eq: "t = u\<lparr>PState := h, PTranscript := xs\<rparr>"
     and state_u: "PState u = PState ?base"
@@ -78,12 +79,11 @@ proof -
       (use transcript_s y_eq transcript_t chain ext_s_t counter_t in simp_all)
 qed
 
-
 lemma ntimes_protocol_absorb_read_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (ys, t) \<in>
-      set_dist (execute (ntimes protocol_absorb_read n) s)"
+      set_pmf ((ntimes protocol_absorb_read n) s)"
   obtains rest where
     "length ys = n"
     "PTranscript s = ys @ rest"
@@ -113,12 +113,12 @@ proof -
     from Suc.prems obtain y s1 ys_tail where
       head:
         "Some (y, s1) \<in>
-          set_dist (execute protocol_absorb_read s)"
+          set_pmf (protocol_absorb_read s)"
       and tail:
         "Some (ys_tail, t) \<in>
-          set_dist (execute (ntimes protocol_absorb_read n) s1)"
+          set_pmf ((ntimes protocol_absorb_read n) s1)"
       and ys_eq: "ys = y # ys_tail"
-      by (auto elim!: set_dist_bindE)
+      by (auto elim!: set_pmf_bindE)
     from protocol_absorb_read_outcome_with_lookup_chain[OF head]
     obtain rest1 where
       transcript_s: "PTranscript s = y # rest1"
@@ -138,98 +138,66 @@ proof -
       and ext_s1_t: "s1 \<le> t"
       and counter_t: "PQueryCounter t = PQueryCounter s1"
       by blast
-    have head_chain_t:
-      "ro_absorb_lookup_chain t (PState s) [y] (PState s1)"
-      by (rule ro_absorb_lookup_chain_mono[OF head_chain_s1 ext_s1_t])
-    have chain_append:
-      "ro_absorb_lookup_chain t (PState s) ([y] @ ys_tail) (PState t)"
-      by (rule ro_absorb_lookup_chain_append[OF head_chain_t tail_chain])
-    have chain:
-      "ro_absorb_lookup_chain t (PState s) ys (PState t)"
-      using chain_append ys_eq by simp
-    have transcript:
-      "PTranscript s = ys @ rest"
-      using transcript_s transcript_s1 transcript_tail ys_eq by simp
-    have ext_s_t: "s \<le> t"
-      by (rule hash_ext_trans[OF ext_s_s1 ext_s1_t])
-    have counter: "PQueryCounter t = PQueryCounter s"
-      using counter_t counter_s1 by simp
+    have composed:
+      "ro_absorb_lookup_chain t (PState s) ([y] @ ys_tail) (PState t) \<and> s \<le> t"
+      by (rule ro_absorb_lookup_chain_compose)
+        (use head_chain_s1 ext_s_s1 tail_chain ext_s1_t in auto)
     show ?case
       by (intro exI[of _ rest] conjI)
-        (use length_tail transcript transcript_t chain ext_s_t counter
-          ys_eq in simp_all)
+        (use length_tail transcript_s transcript_s1 transcript_tail transcript_t
+          composed counter_s1 counter_t ys_eq in simp_all)
   qed
-  then obtain rest where
-    "length ys = n"
-    "PTranscript s = ys @ rest"
-    "PTranscript t = rest"
-    "ro_absorb_lookup_chain t (PState s) ys (PState t)"
-    "s \<le> t"
-    "PQueryCounter t = PQueryCounter s"
-    by blast
-  then show ?thesis
-    by (rule that)
+  then show thesis using that by blast
 qed
 
-lemma ro_check_authentication_path_hash_extends:
-  assumes outcome:
-    "Some (hh, t) \<in>
-      set_dist (execute (check_authentication_path len i v path) s)"
-  shows "s \<le> t"
-  using outcome
-  unfolding check_authentication_path_def protocol_check_authentication_path_def
-proof (induction path arbitrary: len i v s hh t)
-  case Nil
-  then have hash_step:
-    "Some (hh, t) \<in> set_dist (execute (hash (MerkleLeaf v)) s)"
-    by simp
-  show ?case
-    by (rule hash_outcome(1)[OF hash_step])
-next
-  case (Cons a path)
-  show ?case
-  proof (cases "i < len div 2")
-    case True
-    from Cons.prems obtain x u where
-      rec:
-        "Some (x, u) \<in>
-          set_dist (execute
-            (protocol_merkle.check_authentication_path
-              (len div 2) i (MerkleLeaf v) path) s)"
-      and hash:
-        "Some (hh, t) \<in> set_dist (execute (hash (MerkleNode x a)) u)"
-      using True by (auto elim!: set_dist_bindE)
-    have "s \<le> u"
-      by (rule Cons.IH[OF rec])
-    moreover have "u \<le> t"
-      using hash_outcome(1)[OF hash] .
-    ultimately show ?thesis
-      by (rule hash_ext_trans)
-  next
-    case False
-    from Cons.prems obtain x u where
-      rec:
-        "Some (x, u) \<in>
-          set_dist (execute
-            (protocol_merkle.check_authentication_path
-              (len div 2) (i - len div 2) (MerkleLeaf v) path) s)"
-      and hash:
-        "Some (hh, t) \<in> set_dist (execute (hash (MerkleNode a x)) u)"
-      using False by (auto elim!: set_dist_bindE)
-    have "s \<le> u"
-      by (rule Cons.IH[OF rec])
-    moreover have "u \<le> t"
-      using hash_outcome(1)[OF hash] .
-    ultimately show ?thesis
-      by (rule hash_ext_trans)
-  qed
+lemma protocol_absorb_read_path_evidence:
+  fixes s u t :: "'f protocol_channel"
+  assumes read_value: "Some (v,u) \<in> set_pmf (protocol_absorb_read s)"
+    and path: "Some (path,t) \<in> set_pmf ((ntimes protocol_absorb_read n) u)"
+  shows "length path = n"
+    and "PTranscript s = (v # path) @ PTranscript t"
+    and "ro_absorb_lookup_chain t (PState s) (v # path) (PState t)"
+    and "s \<le> t"
+    and "PQueryCounter t = PQueryCounter s"
+proof -
+  have head:
+    "PTranscript s = v # PTranscript u \<and>
+      ro_absorb_lookup_chain u (PState s) [v] (PState u) \<and>
+      s \<le> u \<and> PQueryCounter u = PQueryCounter s"
+    using protocol_absorb_read_outcome_with_lookup_chain[OF read_value] by blast
+  have tail:
+    "length path = n \<and> PTranscript u = path @ PTranscript t \<and>
+      ro_absorb_lookup_chain t (PState u) path (PState t) \<and>
+      u \<le> t \<and> PQueryCounter t = PQueryCounter u"
+    using ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF path] by blast
+  have composed:
+    "ro_absorb_lookup_chain t (PState s) ([v] @ path) (PState t) \<and> s \<le> t"
+    by (rule ro_absorb_lookup_chain_compose) (use head tail in auto)
+  show "length path = n"
+    and "PTranscript s = (v # path) @ PTranscript t"
+    and "ro_absorb_lookup_chain t (PState s) (v # path) (PState t)"
+    and "s \<le> t"
+    and "PQueryCounter t = PQueryCounter s"
+    using head tail composed by simp_all
 qed
+
+lemma ro_query_decommitment_step_successE:
+  fixes s t :: "'f protocol_channel"
+  assumes outcome: "Some (v,t) \<in> set_pmf ((ro_query_decommitment_step rt i) s)"
+  obtains path s1 s2 where
+    "Some (v,s1) \<in> set_pmf (protocol_absorb_read s)"
+    "Some (path,s2) \<in>
+      set_pmf ((ntimes protocol_absorb_read (floor_log (scale*clength))) s1)"
+    "Some (rt,t) \<in>
+      set_pmf ((check_authentication_path (scale*clength) i v path) s2)"
+  using outcome unfolding ro_query_decommitment_step_def assert_def
+  by (auto simp: Let_def elim!: set_pmf_bindE split: if_splits)
 
 lemma ro_query_decommitment_step_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (qh, t) \<in>
-      set_dist (execute (ro_query_decommitment_step fr i) s)"
+      set_pmf ((ro_query_decommitment_step fr i) s)"
   obtains path chunk where
     "length path = floor_log (scale * clength)"
     "chunk = [qh] @ path"
@@ -238,91 +206,32 @@ lemma ro_query_decommitment_step_outcome_with_lookup_chain:
     "s \<le> t"
     "PQueryCounter t = PQueryCounter s"
 proof -
-  let ?len = "scale * clength"
-  from outcome obtain s1 path s2 ap s3 s4 where
-    read_qh:
-      "Some (qh, s1) \<in> set_dist (execute protocol_absorb_read s)"
-    and read_path:
-      "Some (path, s2) \<in>
-        set_dist (execute (ntimes protocol_absorb_read (floor_log ?len)) s1)"
-    and check:
-      "Some (ap, s3) \<in>
-        set_dist (execute (check_authentication_path ?len i qh path) s2)"
-    and assert_ap: "Some ((), s4) \<in> set_dist (execute (assert (ap = fr)) s3)"
-    and ret_qh: "Some (qh, t) \<in> set_dist (execute (return qh) s4)"
-    unfolding ro_query_decommitment_step_def
-    by (auto simp: Let_def elim!: set_dist_bindE)
-  from protocol_absorb_read_outcome_with_lookup_chain[OF read_qh]
-  obtain rest1 where
-    transcript_s: "PTranscript s = qh # rest1"
-    and transcript_s1: "PTranscript s1 = rest1"
-    and head_chain_s1:
-      "ro_absorb_lookup_chain s1 (PState s) [qh] (PState s1)"
-    and ext_s_s1: "s \<le> s1"
-    and counter_s1: "PQueryCounter s1 = PQueryCounter s"
-    .
-  from ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF read_path]
-  obtain rest2 where
-    path_len: "length path = floor_log ?len"
-    and transcript_path: "PTranscript s1 = path @ rest2"
-    and transcript_s2: "PTranscript s2 = rest2"
-    and path_chain_s2:
-      "ro_absorb_lookup_chain s2 (PState s1) path (PState s2)"
-    and ext_s1_s2: "s1 \<le> s2"
-    and counter_s2: "PQueryCounter s2 = PQueryCounter s1"
-    .
-  have ext_s2_s3: "s2 \<le> s3"
-    by (rule ro_check_authentication_path_hash_extends[OF check])
-  have state_s3: "PState s3 = PState s2"
-    using check_authentication_path_preserves_channel(1)[OF check] .
-  have transcript_s3: "PTranscript s3 = PTranscript s2"
-    using check_authentication_path_preserves_channel(2)[OF check] .
-  have counter_s3: "PQueryCounter s3 = PQueryCounter s2"
-    using check_authentication_path_preserves_channel(6)[OF check] .
-  have ap_eq: "ap = fr"
-    using assert_ap unfolding assert_def
-    by (cases "ap = fr") (auto simp: throw_no_outcome)
-  have s4_eq: "s4 = s3"
-    using assert_ap ap_eq unfolding assert_def by simp
-  have t_eq: "t = s4"
-    using ret_qh by simp
-  have ext_s2_t: "s2 \<le> t"
-    using ext_s2_s3 s4_eq t_eq by simp
-  have ext_s1_t: "s1 \<le> t"
-    using ext_s1_s2 ext_s2_t by (rule hash_ext_trans)
-  have ext_s_t: "s \<le> t"
-    using ext_s_s1 ext_s1_t by (rule hash_ext_trans)
-  have state_t: "PState t = PState s2"
-    using state_s3 s4_eq t_eq by simp
-  have transcript_t: "PTranscript t = PTranscript s2"
-    using transcript_s3 s4_eq t_eq by simp
-  have counter_t: "PQueryCounter t = PQueryCounter s"
-    using counter_s1 counter_s2 counter_s3 s4_eq t_eq by simp
-  have head_chain_t:
-    "ro_absorb_lookup_chain t (PState s) [qh] (PState s1)"
-    by (rule ro_absorb_lookup_chain_mono[OF head_chain_s1 ext_s1_t])
-  have path_chain_t:
-    "ro_absorb_lookup_chain t (PState s1) path (PState t)"
-    using ro_absorb_lookup_chain_mono[OF path_chain_s2 ext_s2_t] state_t
-    by simp
+  from ro_query_decommitment_step_successE[OF outcome]
+  obtain path s1 s2 where
+    read_value: "Some (qh,s1) \<in> set_pmf (protocol_absorb_read s)"
+    and read_path: "Some (path,s2) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log (scale * clength))) s1)"
+    and check: "Some (fr,t) \<in> set_pmf
+      ((check_authentication_path (scale * clength) i qh path) s2)" .
+  note reads = protocol_absorb_read_path_evidence[OF read_value read_path]
+  have ext_check: "s2 \<le> t"
+    by (rule check_authentication_path_hash_extends[OF check])
+  note frame = check_authentication_path_preserves_channel[OF check]
   have chain:
-    "ro_absorb_lookup_chain t (PState s) ([qh] @ path) (PState t)"
-    by (rule ro_absorb_lookup_chain_append[OF head_chain_t path_chain_t])
-  have transcript:
-    "PTranscript s = ([qh] @ path) @ PTranscript t"
-    using transcript_s transcript_s1 transcript_path transcript_s2 transcript_t
-    by simp
-  show ?thesis
+    "ro_absorb_lookup_chain t (PState s) (qh # path) (PState t)"
+    using ro_absorb_lookup_chain_mono[OF reads(3) ext_check] frame(1) by simp
+  have ext: "s \<le> t"
+    by (rule hash_ext_trans[OF reads(4) ext_check])
+  show thesis
     by (rule that[of path "[qh] @ path"])
-      (use path_len transcript chain ext_s_t counter_t in simp_all)
+      (use reads chain ext frame in simp_all)
 qed
 
 lemma mmap_ro_query_decommitment_steps_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (leaves, t) \<in>
-      set_dist (execute
-        (mmap (map (ro_query_decommitment_step fr) idxs)) s)"
+      set_pmf ((mmap (map (ro_query_decommitment_step fr) idxs)) s)"
   obtains paths chunk where
     "length leaves = length idxs"
     "length paths = length idxs"
@@ -354,13 +263,12 @@ proof -
     from Cons.prems obtain leaf leaves' s1 where
       head:
         "Some (leaf, s1) \<in>
-          set_dist (execute (ro_query_decommitment_step fr i) s)"
+          set_pmf ((ro_query_decommitment_step fr i) s)"
       and tail:
         "Some (leaves', t) \<in>
-          set_dist (execute
-            (mmap (map (ro_query_decommitment_step fr) idxs)) s1)"
+          set_pmf ((mmap (map (ro_query_decommitment_step fr) idxs)) s1)"
       and leaves_eq: "leaves = leaf # leaves'"
-      by (auto elim!: set_dist_bindE)
+      by (auto elim!: set_pmf_bindE)
     from ro_query_decommitment_step_outcome_with_lookup_chain[OF head]
     obtain path head_chunk where
       path_len: "length path = floor_log (scale * clength)"
@@ -388,43 +296,23 @@ proof -
       by blast
     let ?paths = "path # paths"
     let ?chunk = "head_chunk @ tail_chunk"
-    have head_chain_t:
-      "ro_absorb_lookup_chain t (PState s) head_chunk (PState s1)"
-      by (rule ro_absorb_lookup_chain_mono[OF head_chain_s1 ext_s1_t])
-    have chain:
-      "ro_absorb_lookup_chain t (PState s) ?chunk (PState t)"
-      by (rule ro_absorb_lookup_chain_append[OF head_chain_t tail_chain])
-    have transcript: "PTranscript s = ?chunk @ PTranscript t"
-      using transcript_s transcript_s1 by simp
-    have ext_s_t: "s \<le> t"
-      using ext_s_s1 ext_s1_t by (rule hash_ext_trans)
-    have counter: "PQueryCounter t = PQueryCounter s"
-      using counter_t counter_s1 by simp
+    have composed:
+      "ro_absorb_lookup_chain t (PState s) ?chunk (PState t) \<and> s \<le> t"
+      by (rule ro_absorb_lookup_chain_compose)
+        (use head_chain_s1 ext_s_s1 tail_chain ext_s1_t in auto)
     show ?case
-      apply (intro exI[of _ ?paths] exI[of _ ?chunk] conjI)
-      using leaves_eq path_len head_chunk_eq len_leaves' len_paths tail_chunk_eq
-        paths_len transcript chain ext_s_t counter
-      by simp_all
+      by (intro exI[of _ ?paths] exI[of _ ?chunk] conjI)
+        (use leaves_eq path_len head_chunk_eq len_leaves' len_paths tail_chunk_eq
+          paths_len transcript_s transcript_s1 composed counter_t counter_s1 in simp_all)
   qed
-  then obtain paths chunk where
-    "length leaves = length idxs"
-    "length paths = length idxs"
-    "chunk = List.concat (map (\<lambda>(leaf, path). [leaf] @ path) (zip leaves paths))"
-    "\<forall>path \<in> set paths. length path = floor_log (scale * clength)"
-    "PTranscript s = chunk @ PTranscript t"
-    "ro_absorb_lookup_chain t (PState s) chunk (PState t)"
-    "s \<le> t"
-    "PQueryCounter t = PQueryCounter s"
-    by blast
-  then show ?thesis
-    by (rule that)
+  then show thesis using that by blast
 qed
 
 lemma ro_check_decommit_on_query_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (leaves, t) \<in>
-      set_dist (execute (mmap (ro_check_decommit_on_query fr idx)) s)"
+      set_pmf ((mmap (ro_check_decommit_on_query fr idx)) s)"
   obtains paths chunk where
     "query_decommitment_transcript idx leaves paths chunk"
     "PTranscript s = chunk @ PTranscript t"
@@ -460,11 +348,65 @@ proof -
     by (rule that[OF qtr transcript chain ext counter])
 qed
 
+lemma ro_fri_layer_opening_step_successE:
+  fixes s t :: "'f protocol_channel"
+  assumes outcome: "Some (out,t) \<in> set_pmf
+    ((ro_fri_layer_opening_step (b,rt) (idx,x,len,pw)) s)"
+  obtains xp s1 xp_path s2 xn s3 xn_path s4 where
+    "Some (xp,s1) \<in> set_pmf (protocol_absorb_read s)"
+    "Some (xp_path,s2) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log len)) s1)"
+    "Some (xn,s3) \<in> set_pmf (protocol_absorb_read s2)"
+    "Some (xn_path,s4) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log len)) s3)"
+    "Some (out,t) \<in> set_pmf
+      ((fri_layer_opening_finish b rt idx x len pw xp xp_path xn xn_path) s4)"
+  using outcome unfolding ro_fri_layer_opening_step_def
+  by (auto elim!: set_pmf_bindE)
+
+lemma fri_layer_opening_finish_frame:
+  fixes s t :: "'f protocol_channel"
+  assumes outcome: "Some (out,t) \<in> set_pmf
+    ((fri_layer_opening_finish b rt idx x len pw xp xp_path xn xn_path) s)"
+  shows "xp = x"
+    and "out = (idx mod (len div 2),
+      fri_fold_value b xp xn (fri_fold_denominator ((h ^ idx) * shift) pw),
+      len div 2, pw + pw)"
+    and "s \<le> t"
+    and "PState t = PState s"
+    and "PTranscript t = PTranscript s"
+    and "PQueryCounter t = PQueryCounter s"
+proof -
+  from fri_layer_opening_finish_successE[OF outcome] obtain u where
+    xp_eq: "xp = x"
+    and out: "out = (idx mod (len div 2),
+      fri_fold_value b xp xn (fri_fold_denominator ((h ^ idx) * shift) pw),
+      len div 2, pw + pw)"
+    and first: "Some (rt,u) \<in> set_pmf
+      ((check_authentication_path len idx xp xp_path) s)"
+    and second: "Some (rt,t) \<in> set_pmf
+      ((check_authentication_path len ((idx + len div 2) mod len) xn xn_path) u)"
+    by blast
+  have ext: "s \<le> t"
+    by (rule hash_ext_trans[OF check_authentication_path_hash_extends[OF first]
+          check_authentication_path_hash_extends[OF second]])
+  show "xp = x"
+    and "out = (idx mod (len div 2),
+      fri_fold_value b xp xn (fri_fold_denominator ((h ^ idx) * shift) pw),
+      len div 2, pw + pw)"
+    and "s \<le> t"
+    and "PState t = PState s"
+    and "PTranscript t = PTranscript s"
+    and "PQueryCounter t = PQueryCounter s"
+    using xp_eq out ext check_authentication_path_preserves_channel[OF first]
+      check_authentication_path_preserves_channel[OF second] by auto
+qed
+
 lemma ro_fri_layer_opening_step_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (out, t) \<in>
-      set_dist (execute (ro_fri_layer_opening_step (b, f) (i, x, len, pw)) s)"
+      set_pmf ((ro_fri_layer_opening_step (b, f) (i, x, len, pw)) s)"
   obtains xp xp_path xn xn_path folded chunk where
     "out = (i mod (len div 2), folded, len div 2, pw + pw)"
     "xp = x"
@@ -475,191 +417,45 @@ lemma ro_fri_layer_opening_step_outcome_with_lookup_chain:
     "s \<le> t"
     "PQueryCounter t = PQueryCounter s"
 proof -
-  from outcome obtain xp s1 xp_path s2 xn s3 xn_path s4 s5 ap1 s6 s7
-      ap2 s8 s9 where
-    read_xp:
-      "Some (xp, s1) \<in> set_dist (execute protocol_absorb_read s)"
-    and read_xp_path:
-      "Some (xp_path, s2) \<in>
-        set_dist (execute (ntimes protocol_absorb_read (floor_log len)) s1)"
-    and read_xn:
-      "Some (xn, s3) \<in> set_dist (execute protocol_absorb_read s2)"
-    and read_xn_path:
-      "Some (xn_path, s4) \<in>
-        set_dist (execute (ntimes protocol_absorb_read (floor_log len)) s3)"
-    and assert_xp:
-      "Some ((), s5) \<in> set_dist (execute (assert (xp = x)) s4)"
-    and check1:
-      "Some (ap1, s6) \<in>
-        set_dist (execute (check_authentication_path len i xp xp_path) s5)"
-    and assert_ap1:
-      "Some ((), s7) \<in> set_dist (execute (assert (ap1 = f)) s6)"
-    and check2:
-      "Some (ap2, s8) \<in>
-        set_dist (execute
-          (check_authentication_path len ((i + len div 2) mod len) xn
-            xn_path) s7)"
-    and assert_ap2:
-      "Some ((), s9) \<in> set_dist (execute (assert (ap2 = f)) s8)"
-    and ret:
-      "Some (out, t) \<in>
-        set_dist
-          (execute
-            (return (i mod (len div 2),
-              (xp + xn) div 2 +
-                b * ((xp - xn) div (2 * ((h ^ i) * shift) ^ pw)),
-              len div 2, pw + pw)) s9)"
-    unfolding ro_fri_layer_opening_step_def fri_layer_opening_finish_def
-    by (auto simp: Let_def elim!: set_dist_bindE)
-  from protocol_absorb_read_outcome_with_lookup_chain[OF read_xp]
-  obtain rest1 where
-    transcript_s: "PTranscript s = xp # rest1"
-    and transcript_s1: "PTranscript s1 = rest1"
-    and xp_chain_s1:
-      "ro_absorb_lookup_chain s1 (PState s) [xp] (PState s1)"
-    and ext_s_s1: "s \<le> s1"
-    and counter_s1: "PQueryCounter s1 = PQueryCounter s"
-    .
-  from ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF read_xp_path]
-  obtain rest2 where
-    xp_path_len: "length xp_path = floor_log len"
-    and transcript_xp_path: "PTranscript s1 = xp_path @ rest2"
-    and transcript_s2: "PTranscript s2 = rest2"
-    and xp_path_chain_s2:
-      "ro_absorb_lookup_chain s2 (PState s1) xp_path (PState s2)"
-    and ext_s1_s2: "s1 \<le> s2"
-    and counter_s2: "PQueryCounter s2 = PQueryCounter s1"
-    .
-  from protocol_absorb_read_outcome_with_lookup_chain[OF read_xn]
-  obtain rest3 where
-    transcript_s2_xn: "PTranscript s2 = xn # rest3"
-    and transcript_s3: "PTranscript s3 = rest3"
-    and xn_chain_s3:
-      "ro_absorb_lookup_chain s3 (PState s2) [xn] (PState s3)"
-    and ext_s2_s3: "s2 \<le> s3"
-    and counter_s3: "PQueryCounter s3 = PQueryCounter s2"
-    .
-  from ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF read_xn_path]
-  obtain rest4 where
-    xn_path_len: "length xn_path = floor_log len"
-    and transcript_xn_path: "PTranscript s3 = xn_path @ rest4"
-    and transcript_s4: "PTranscript s4 = rest4"
-    and xn_path_chain_s4:
-      "ro_absorb_lookup_chain s4 (PState s3) xn_path (PState s4)"
-    and ext_s3_s4: "s3 \<le> s4"
-    and counter_s4: "PQueryCounter s4 = PQueryCounter s3"
-    .
-  have xp_eq: "xp = x"
-    using assert_xp unfolding assert_def
-    by (cases "xp = x") (auto simp: throw_no_outcome)
-  have s5_eq: "s5 = s4"
-    using assert_xp xp_eq unfolding assert_def by simp
-  have ext_s5_s6: "s5 \<le> s6"
-    by (rule ro_check_authentication_path_hash_extends[OF check1])
-  have state_s6: "PState s6 = PState s5"
-    using check_authentication_path_preserves_channel(1)[OF check1] .
-  have transcript_s6: "PTranscript s6 = PTranscript s5"
-    using check_authentication_path_preserves_channel(2)[OF check1] .
-  have counter_s6: "PQueryCounter s6 = PQueryCounter s5"
-    using check_authentication_path_preserves_channel(6)[OF check1] .
-  have ap1_eq: "ap1 = f"
-    using assert_ap1 unfolding assert_def
-    by (cases "ap1 = f") (auto simp: throw_no_outcome)
-  have s7_eq: "s7 = s6"
-    using assert_ap1 ap1_eq unfolding assert_def by simp
-  have ext_s7_s8: "s7 \<le> s8"
-    by (rule ro_check_authentication_path_hash_extends[OF check2])
-  have state_s8: "PState s8 = PState s7"
-    using check_authentication_path_preserves_channel(1)[OF check2] .
-  have transcript_s8: "PTranscript s8 = PTranscript s7"
-    using check_authentication_path_preserves_channel(2)[OF check2] .
-  have counter_s8: "PQueryCounter s8 = PQueryCounter s7"
-    using check_authentication_path_preserves_channel(6)[OF check2] .
-  have ap2_eq: "ap2 = f"
-    using assert_ap2 unfolding assert_def
-    by (cases "ap2 = f") (auto simp: throw_no_outcome)
-  have s9_eq: "s9 = s8"
-    using assert_ap2 ap2_eq unfolding assert_def by simp
-  let ?x' =
-    "(xp + xn) div 2 +
-      b * ((xp - xn) div (2 * ((h ^ i) * shift) ^ pw))"
-  have out_t: "out = (i mod (len div 2), ?x', len div 2, pw + pw) \<and> t = s9"
-    using ret by simp
-  have x'_fold:
-    "?x' = fri_fold_value b xp xn
-      (fri_fold_denominator ((h ^ i) * shift) pw)"
-    unfolding fri_fold_value_def fri_fold_denominator_def by simp
-  have ext_s4_s6: "s4 \<le> s6"
-    using ext_s5_s6 s5_eq by simp
-  have ext_s6_s8: "s6 \<le> s8"
-    using ext_s7_s8 s7_eq by simp
-  have ext_s4_s8: "s4 \<le> s8"
-    using ext_s4_s6 ext_s6_s8 by (rule hash_ext_trans)
-  have ext_s4_t: "s4 \<le> t"
-    using ext_s4_s8 s9_eq out_t by simp
-  have ext_s3_t: "s3 \<le> t"
-    using ext_s3_s4 ext_s4_t by (rule hash_ext_trans)
-  have ext_s2_t: "s2 \<le> t"
-    using ext_s2_s3 ext_s3_t by (rule hash_ext_trans)
-  have ext_s1_t: "s1 \<le> t"
-    using ext_s1_s2 ext_s2_t by (rule hash_ext_trans)
-  have ext_s_t: "s \<le> t"
-    using ext_s_s1 ext_s1_t by (rule hash_ext_trans)
-  have state_t: "PState t = PState s4"
-    using state_s6 state_s8 s5_eq s7_eq s9_eq out_t by simp
-  have transcript_t: "PTranscript t = PTranscript s4"
-    using transcript_s6 transcript_s8 s5_eq s7_eq s9_eq out_t by simp
-  have counter_t: "PQueryCounter t = PQueryCounter s"
-    using counter_s1 counter_s2 counter_s3 counter_s4 counter_s6 counter_s8
-      s5_eq s7_eq s9_eq out_t
-    by simp
-  have xp_chain_t:
-    "ro_absorb_lookup_chain t (PState s) [xp] (PState s1)"
-    by (rule ro_absorb_lookup_chain_mono[OF xp_chain_s1 ext_s1_t])
-  have xp_path_chain_t:
-    "ro_absorb_lookup_chain t (PState s1) xp_path (PState s2)"
-    by (rule ro_absorb_lookup_chain_mono[OF xp_path_chain_s2 ext_s2_t])
-  have xn_chain_t:
-    "ro_absorb_lookup_chain t (PState s2) [xn] (PState s3)"
-    by (rule ro_absorb_lookup_chain_mono[OF xn_chain_s3 ext_s3_t])
-  have xn_path_chain_t:
-    "ro_absorb_lookup_chain t (PState s3) xn_path (PState t)"
-    using ro_absorb_lookup_chain_mono[OF xn_path_chain_s4 ext_s4_t] state_t
-    by simp
-  have chain_xp:
-    "ro_absorb_lookup_chain t (PState s) ([xp] @ xp_path) (PState s2)"
-    by (rule ro_absorb_lookup_chain_append[OF xp_chain_t xp_path_chain_t])
-  have chain_xn:
-    "ro_absorb_lookup_chain t (PState s2) ([xn] @ xn_path) (PState t)"
-    by (rule ro_absorb_lookup_chain_append[OF xn_chain_t xn_path_chain_t])
-  have chain:
-    "ro_absorb_lookup_chain t (PState s)
-      (([xp] @ xp_path) @ ([xn] @ xn_path)) (PState t)"
-    by (rule ro_absorb_lookup_chain_append[OF chain_xp chain_xn])
+  from ro_fri_layer_opening_step_successE[OF outcome]
+  obtain xp s1 xp_path s2 xn s3 xn_path s4 where
+    read_xp: "Some (xp,s1) \<in> set_pmf (protocol_absorb_read s)"
+    and read_xp_path: "Some (xp_path,s2) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log len)) s1)"
+    and read_xn: "Some (xn,s3) \<in> set_pmf (protocol_absorb_read s2)"
+    and read_xn_path: "Some (xn_path,s4) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log len)) s3)"
+    and finish: "Some (out,t) \<in> set_pmf
+      ((fri_layer_opening_finish b f i x len pw xp xp_path xn xn_path) s4)" .
+  note first = protocol_absorb_read_path_evidence[OF read_xp read_xp_path]
+  note second = protocol_absorb_read_path_evidence[OF read_xn read_xn_path]
+  note frame = fri_layer_opening_finish_frame[OF finish]
+  have reads:
+    "ro_absorb_lookup_chain s4 (PState s)
+      ((xp # xp_path) @ (xn # xn_path)) (PState s4) \<and> s \<le> s4"
+    by (rule ro_absorb_lookup_chain_compose) (use first second in auto)
   let ?chunk = "[xp] @ xp_path @ [xn] @ xn_path"
-  have chunk_shape:
-    "fri_layer_opening_chunk len xp xp_path xn xn_path ?chunk"
-    using xp_path_len xn_path_len unfolding fri_layer_opening_chunk_def by simp
-  have transcript:
-    "PTranscript s = ?chunk @ PTranscript t"
-    using transcript_s transcript_s1 transcript_xp_path transcript_s2
-      transcript_s2_xn transcript_s3 transcript_xn_path transcript_s4
-      transcript_t
+  have chain: "ro_absorb_lookup_chain t (PState s) ?chunk (PState t)"
+    using ro_absorb_lookup_chain_mono[OF conjunct1[OF reads] frame(3)] frame(4)
     by simp
-  have chain_chunk:
-    "ro_absorb_lookup_chain t (PState s) ?chunk (PState t)"
-    using chain by simp
-  show ?thesis
-    apply (rule that)
-    using out_t xp_eq x'_fold chunk_shape transcript chain_chunk ext_s_t counter_t
-    by auto
+  have ext: "s \<le> t"
+    by (rule hash_ext_trans[OF conjunct2[OF reads] frame(3)])
+  have chunk: "fri_layer_opening_chunk len xp xp_path xn xn_path ?chunk"
+    using first(1) second(1) unfolding fri_layer_opening_chunk_def by simp
+  have transcript: "PTranscript s = ?chunk @ PTranscript t"
+    using first(2) second(2) frame(5) by simp
+  have counter: "PQueryCounter t = PQueryCounter s"
+    using first(5) second(5) frame(6) by simp
+  show thesis
+    by (rule that)
+      (use frame(1,2) chunk transcript chain ext counter in auto)
 qed
 
 lemma ro_fri_layer_opening_step_outcome_extends_counter:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (out, t) \<in>
-      set_dist (execute (ro_fri_layer_opening_step bf st) s)"
+      set_pmf ((ro_fri_layer_opening_step bf st) s)"
   shows "s \<le> t \<and> PQueryCounter t = PQueryCounter s"
 proof -
   obtain b f where bf_eq: "bf = (b, f)"
@@ -672,62 +468,12 @@ proof -
     by blast
 qed
 
-lemma mfold_ro_fri_layer_opening_steps_outcome_extends_counter:
-  fixes st :: "nat \<times> 'f \<times> nat \<times> nat"
-    and s t :: "'f protocol_channel"
-  assumes outcome:
-    "Some (out, t) \<in>
-      set_dist
-        (execute (mfold st (map ro_fri_layer_opening_step fl)) s)"
-  shows "s \<le> t \<and> PQueryCounter t = PQueryCounter s"
-  using outcome
-proof (induction fl arbitrary: st s out t)
-  case Nil
-  then have ret: "out = st \<and> t = s"
-    by simp
-  then show ?case
-    using hash_ext_refl by simp
-next
-  case (Cons bf fl)
-  then obtain st' u where
-    head:
-      "Some (st', u) \<in>
-        set_dist (execute (ro_fri_layer_opening_step bf st) s)"
-    and tail:
-      "Some (out, t) \<in>
-        set_dist
-          (execute (mfold st' (map ro_fri_layer_opening_step fl)) u)"
-    by (auto elim!: set_dist_bindE)
-  have head_props: "s \<le> u \<and> PQueryCounter u = PQueryCounter s"
-    by (rule ro_fri_layer_opening_step_outcome_extends_counter[OF head])
-  have tail_props: "u \<le> t \<and> PQueryCounter t = PQueryCounter u"
-    by (rule Cons.IH[OF tail])
-  have "s \<le> t"
-    using head_props tail_props by (meson hash_ext_trans)
-  moreover have "PQueryCounter t = PQueryCounter s"
-    using head_props tail_props by simp
-  ultimately show ?case
-    by simp
-qed
-
-lemma ro_receive_query_commits_outcome_extends_counter:
-  fixes st :: "nat \<times> 'f \<times> nat \<times> nat"
-    and s t :: "'f protocol_channel"
-  assumes outcome:
-    "Some (out, t) \<in>
-      set_dist (execute (mfold st (ro_receive_query_commits fl)) s)"
-  shows "s \<le> t \<and> PQueryCounter t = PQueryCounter s"
-  using outcome
-  unfolding ro_receive_query_commits_def
-  by (rule mfold_ro_fri_layer_opening_steps_outcome_extends_counter)
-
 lemma mfold_ro_fri_layer_opening_steps_outcome_with_lookup_chain_exists:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (out, t) \<in>
-      set_dist
-        (execute
-          (mfold (i, x, len, pw) (map ro_fri_layer_opening_step bfs)) s)"
+      set_pmf
+        ((mfold (i, x, len, pw) (map ro_fri_layer_opening_step bfs)) s)"
   shows
     "\<exists>layer_chunks chunk.
       fri_layers_transcript (length bfs) len layer_chunks chunk \<and>
@@ -748,13 +494,13 @@ next
   from Cons.prems obtain out1 s1 where
     head:
       "Some (out1, s1) \<in>
-        set_dist
-          (execute (ro_fri_layer_opening_step bf (i, x, len, pw)) s)"
+        set_pmf
+          ((ro_fri_layer_opening_step bf (i, x, len, pw)) s)"
     and tail:
       "Some (out, t) \<in>
-        set_dist
-          (execute (mfold out1 (map ro_fri_layer_opening_step bfs)) s1)"
-    by (auto elim!: set_dist_bindE)
+        set_pmf
+          ((mfold out1 (map ro_fri_layer_opening_step bfs)) s1)"
+    by (auto elim!: set_pmf_bindE)
   from ro_fri_layer_opening_step_outcome_with_lookup_chain
       [OF head[unfolded bf_eq]]
   obtain xp xp_path xn xn_path folded head_chunk where
@@ -790,30 +536,49 @@ next
     using head_shape tail_layers
     unfolding fri_layers_transcript_def
     by auto
-  have head_chain_t:
-    "ro_absorb_lookup_chain t (PState s) head_chunk (PState s1)"
-    by (rule ro_absorb_lookup_chain_mono[OF head_chain tail_ext])
-  have chain:
-    "ro_absorb_lookup_chain t (PState s) ?chunk (PState t)"
-    by (rule ro_absorb_lookup_chain_append[OF head_chain_t tail_chain])
-  have ext: "s \<le> t"
-    by (rule hash_ext_trans[OF head_ext tail_ext])
-  have transcript: "PTranscript s = ?chunk @ PTranscript t"
-    using head_transcript tail_transcript by simp
-  have counter: "PQueryCounter t = PQueryCounter s"
-    using head_counter tail_counter by simp
+  have composed:
+    "ro_absorb_lookup_chain t (PState s) ?chunk (PState t) \<and> s \<le> t"
+    by (rule ro_absorb_lookup_chain_compose)
+      (use head_chain head_ext tail_chain tail_ext in auto)
   show ?case
     by (intro exI[of _ ?chunks] exI[of _ ?chunk])
-      (use layers transcript chain ext counter in simp)
+      (use layers composed head_transcript tail_transcript head_counter tail_counter in auto)
 qed
+
+lemma mfold_ro_fri_layer_opening_steps_outcome_extends_counter:
+  fixes st :: "nat \<times> 'f \<times> nat \<times> nat"
+    and s t :: "'f protocol_channel"
+  assumes outcome:
+    "Some (out, t) \<in>
+      set_pmf
+        ((mfold st (map ro_fri_layer_opening_step fl)) s)"
+  shows "s \<le> t \<and> PQueryCounter t = PQueryCounter s"
+proof -
+  obtain i x len pw where st_eq: "st = (i, x, len, pw)"
+    by (cases st) auto
+  show ?thesis
+    using mfold_ro_fri_layer_opening_steps_outcome_with_lookup_chain_exists
+      [OF outcome[unfolded st_eq]]
+    by blast
+qed
+
+lemma ro_receive_query_commits_outcome_extends_counter:
+  fixes st :: "nat \<times> 'f \<times> nat \<times> nat"
+    and s t :: "'f protocol_channel"
+  assumes outcome:
+    "Some (out, t) \<in>
+      set_pmf ((mfold st (ro_receive_query_commits fl)) s)"
+  shows "s \<le> t \<and> PQueryCounter t = PQueryCounter s"
+  using outcome
+  unfolding ro_receive_query_commits_def
+  by (rule mfold_ro_fri_layer_opening_steps_outcome_extends_counter)
 
 lemma mfold_ro_fri_layer_opening_steps_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (out, t) \<in>
-      set_dist
-        (execute
-          (mfold (i, x, len, pw) (map ro_fri_layer_opening_step bfs)) s)"
+      set_pmf
+        ((mfold (i, x, len, pw) (map ro_fri_layer_opening_step bfs)) s)"
   obtains layer_chunks chunk where
     "fri_layers_transcript (length bfs) len layer_chunks chunk"
     "PTranscript s = chunk @ PTranscript t"
@@ -838,7 +603,7 @@ lemma ro_receive_query_commits_layers_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some (out, t) \<in>
-      set_dist (execute (mfold (i, x, len, pw) (ro_receive_query_commits bfs)) s)"
+      set_pmf ((mfold (i, x, len, pw) (ro_receive_query_commits bfs)) s)"
   obtains layer_chunks chunk where
     "fri_layers_transcript (length bfs) len layer_chunks chunk"
     "PTranscript s = chunk @ PTranscript t"
@@ -849,82 +614,119 @@ lemma ro_receive_query_commits_layers_outcome_with_lookup_chain:
   unfolding ro_receive_query_commits_def
   by (rule mfold_ro_fri_layer_opening_steps_outcome_with_lookup_chain)
 
-lemma ro_verifier_query_round_program_outcome_extends_counter:
-  fixes s t :: "'f protocol_channel"
+end
+
+setup \<open>Sign.root_path #> Sign.add_path "Soundness_FRI_RO_Actual_Query_Accepted_Evidence"\<close>
+
+context soundness
+begin
+
+lemma ro_verifier_query_round_program_final_checks:
   assumes outcome:
     "Some ((), t) \<in>
-      set_dist
-        (execute (ro_verifier_query_round_program fr f_fl f_final as fl final) s)"
-  shows "s \<le> t \<and> PQueryCounter t = Suc (PQueryCounter s)"
+      set_pmf
+        ((ro_verifier_query_round_program fr f_fl f_final as fl final) s)"
+  obtains raw idx fv s0 s1 f_i f_len f_pow s2 c_i c_len c_pow s4
+  where
+    "Some (raw, s0) \<in> set_pmf (receive_query_index_challenge s)"
+    "idx = index (to_nat raw)"
+    "Some (fv, s1) \<in>
+      set_pmf ((mmap (ro_check_decommit_on_query fr idx)) s0)"
+    "Some ((f_i, f_final, f_len, f_pow), s2) \<in>
+      set_pmf
+        ((mfold (idx, hd fv, clength * scale, 1)
+            (ro_receive_query_commits f_fl)) s1)"
+    "Some ((c_i, final, c_len, c_pow), s4) \<in>
+      set_pmf
+        ((mfold (idx, cp_eval as fv (h ^ idx * shift),
+              clength * scale, 1)
+            (ro_receive_query_commits fl)) s2)"
+    "t = s4"
 proof -
-  from outcome obtain raw s1 fv s2 f_i f_x f_len f_pow s3 s4
-      i x len pw s5 where
-    challenge:
-      "Some (raw, s1) \<in> set_dist (execute receive_query_index_challenge s)"
-    and decommit:
-      "Some (fv, s2) \<in>
-        set_dist
-          (execute
-            (mmap (ro_check_decommit_on_query fr (index (to_nat raw)))) s1)"
+  from outcome obtain raw s0 fv s1 f_out s2 s3 c_out s4 where
+    raw:
+      "Some (raw, s0) \<in>
+        set_pmf (receive_query_index_challenge s)"
+    and query_decommit:
+      "Some (fv, s1) \<in>
+        set_pmf
+          ((mmap
+              (ro_check_decommit_on_query fr (index (to_nat raw)))) s0)"
     and trace_fri:
-      "Some ((f_i, f_x, f_len, f_pow), s3) \<in>
-        set_dist
-          (execute
-            (mfold (index (to_nat raw), hd fv, clength * scale, 1)
-              (ro_receive_query_commits f_fl)) s2)"
-    and trace_assert:
-      "Some ((), s4) \<in> set_dist (execute (assert (f_x = f_final)) s3)"
-    and composition_fri:
-      "Some ((i, x, len, pw), s5) \<in>
-        set_dist
-          (execute
-            (mfold
-              (index (to_nat raw), cp_eval as fv (h ^ index (to_nat raw) * shift),
+      "Some (f_out, s2) \<in>
+        set_pmf
+          ((mfold
+              (index (to_nat raw), hd fv, clength * scale, 1)
+              (ro_receive_query_commits f_fl)) s1)"
+    and assert_trace:
+      "Some ((), s3) \<in>
+        set_pmf
+          ((assert (case f_out of (_, f_x, _, _) \<Rightarrow> f_x = f_final)) s2)"
+    and comp_fri:
+      "Some (c_out, s4) \<in>
+        set_pmf
+          ((mfold
+              (index (to_nat raw),
+                cp_eval as fv (h ^ index (to_nat raw) * shift),
                 clength * scale, 1)
-              (ro_receive_query_commits fl)) s4)"
-    and composition_assert:
-      "Some ((), t) \<in> set_dist (execute (assert (x = final)) s5)"
+              (ro_receive_query_commits fl)) s3)"
+    and assert_comp:
+      "Some ((), t) \<in>
+        set_pmf
+          ((assert (case c_out of (_, x, _, _) \<Rightarrow> x = final)) s4)"
     unfolding ro_verifier_query_round_program_def
-    by (auto simp: Let_def elim!: set_dist_bindE split: prod.splits)
-  have challenge_props:
-    "s \<le> s1 \<and> PQueryCounter s1 = Suc (PQueryCounter s)"
-    using receive_query_index_challenge_outcome[OF challenge]
-      receive_query_index_challenge_counter_outcome[OF challenge]
-    by simp
-  have decommit_props:
-    "s1 \<le> s2 \<and> PQueryCounter s2 = PQueryCounter s1"
-    using ro_check_decommit_on_query_outcome_with_lookup_chain[OF decommit]
-    by blast
-  have trace_props:
-    "s2 \<le> s3 \<and> PQueryCounter s3 = PQueryCounter s2"
-    by (rule ro_receive_query_commits_outcome_extends_counter[OF trace_fri])
-  have s4_eq: "s4 = s3"
-    using trace_assert unfolding assert_def
+    by (auto simp: Let_def split: prod.splits elim!: set_pmf_bindE)
+  obtain f_i f_x f_len f_pow where f_out_eq:
+    "f_out = (f_i, f_x, f_len, f_pow)"
+    by (cases f_out) auto
+  have f_x_eq: "f_x = f_final"
+    using assert_trace unfolding assert_def f_out_eq
     by (cases "f_x = f_final") (auto simp: throw_no_outcome)
-  have composition_props:
-    "s4 \<le> s5 \<and> PQueryCounter s5 = PQueryCounter s4"
-    by (rule ro_receive_query_commits_outcome_extends_counter[OF composition_fri])
-  have t_eq: "t = s5"
-    using composition_assert unfolding assert_def
-    by (cases "x = final") (auto simp: throw_no_outcome)
-  have "s \<le> t"
-    using challenge_props decommit_props trace_props composition_props s4_eq t_eq
-    by (meson hash_ext_trans)
-  moreover have "PQueryCounter t = Suc (PQueryCounter s)"
-    using challenge_props decommit_props trace_props composition_props s4_eq t_eq
-    by simp
-  ultimately show ?thesis
-    by simp
+  have s3_eq: "s3 = s2"
+    using assert_trace unfolding assert_def f_out_eq f_x_eq by simp
+  obtain c_i c_x c_len c_pow where c_out_eq:
+    "c_out = (c_i, c_x, c_len, c_pow)"
+    by (cases c_out) auto
+  have c_x_eq: "c_x = final"
+    using assert_comp unfolding assert_def c_out_eq
+    by (cases "c_x = final") (auto simp: throw_no_outcome)
+  have t_eq: "t = s4"
+    using assert_comp unfolding assert_def c_out_eq c_x_eq by simp
+  have trace_fri':
+    "Some ((f_i, f_final, f_len, f_pow), s2) \<in>
+      set_pmf
+        ((mfold
+            (index (to_nat raw), hd fv, clength * scale, 1)
+            (ro_receive_query_commits f_fl)) s1)"
+    using trace_fri f_out_eq f_x_eq by simp
+  have comp_fri':
+    "Some ((c_i, final, c_len, c_pow), s4) \<in>
+      set_pmf
+        ((mfold
+            (index (to_nat raw),
+              cp_eval as fv (h ^ index (to_nat raw) * shift),
+              clength * scale, 1)
+            (ro_receive_query_commits fl)) s2)"
+    using comp_fri c_out_eq c_x_eq s3_eq by simp
+  show ?thesis
+    by (rule that[OF raw refl query_decommit trace_fri' comp_fri' t_eq])
 qed
+
+end
+
+setup \<open>Sign.root_path #> Sign.add_path "Staged_Security_Experiment_RO_Query_Round_Replay"\<close>
+
+context soundness
+begin
 
 lemma ro_verifier_query_round_program_outcome_with_lookup_chain:
   fixes s t :: "'f protocol_channel"
   assumes outcome:
     "Some ((), t) \<in>
-      set_dist
-        (execute (ro_verifier_query_round_program fr f_fl f_final as fl final) s)"
+      set_pmf
+        ((ro_verifier_query_round_program fr f_fl f_final as fl final) s)"
   obtains raw s1 chunk where
-    "Some (raw, s1) \<in> set_dist (execute receive_query_index_challenge s)"
+    "Some (raw, s1) \<in> set_pmf (receive_query_index_challenge s)"
     "PState s1 = PState s"
     "PTranscript s1 = PTranscript s"
     "s \<le> s1"
@@ -935,35 +737,27 @@ lemma ro_verifier_query_round_program_outcome_with_lookup_chain:
     "s \<le> t"
     "PQueryCounter t = Suc (PQueryCounter s)"
 proof -
-  from outcome obtain raw s1 fv s2 f_i f_x f_len f_pow s3 s4
-      i x len pw s5 where
+  obtain raw fv s1 s2 f_i f_len f_pow s3 i len pw where
     challenge:
-      "Some (raw, s1) \<in> set_dist (execute receive_query_index_challenge s)"
+      "Some (raw, s1) \<in> set_pmf (receive_query_index_challenge s)"
     and decommit:
       "Some (fv, s2) \<in>
-        set_dist
-          (execute
-            (mmap (ro_check_decommit_on_query fr (index (to_nat raw)))) s1)"
+        set_pmf
+          ((mmap (ro_check_decommit_on_query fr (index (to_nat raw)))) s1)"
     and trace_fri:
-      "Some ((f_i, f_x, f_len, f_pow), s3) \<in>
-        set_dist
-          (execute
-            (mfold (index (to_nat raw), hd fv, clength * scale, 1)
+      "Some ((f_i, f_final, f_len, f_pow), s3) \<in>
+        set_pmf
+          ((mfold (index (to_nat raw), hd fv, clength * scale, 1)
               (ro_receive_query_commits f_fl)) s2)"
-    and trace_assert:
-      "Some ((), s4) \<in> set_dist (execute (assert (f_x = f_final)) s3)"
     and composition_fri:
-      "Some ((i, x, len, pw), s5) \<in>
-        set_dist
-          (execute
-            (mfold
-              (index (to_nat raw), cp_eval as fv (h ^ index (to_nat raw) * shift),
+      "Some ((i, final, len, pw), t) \<in>
+        set_pmf
+          ((mfold
+              (index (to_nat raw),
+                cp_eval as fv (h ^ index (to_nat raw) * shift),
                 clength * scale, 1)
-              (ro_receive_query_commits fl)) s4)"
-    and composition_assert:
-      "Some ((), t) \<in> set_dist (execute (assert (x = final)) s5)"
-    unfolding ro_verifier_query_round_program_def
-    by (auto simp: Let_def elim!: set_dist_bindE split: prod.splits)
+              (ro_receive_query_commits fl)) s3)"
+    by (rule ro_verifier_query_round_program_final_checks[OF outcome]) auto
   have challenge_ext: "s \<le> s1"
     and challenge_state: "PState s1 = PState s"
     and challenge_transcript: "PTranscript s1 = PTranscript s"
@@ -995,24 +789,18 @@ proof -
     and trace_ext: "s2 \<le> s3"
     and trace_counter: "PQueryCounter s3 = PQueryCounter s2"
     .
-  have s4_eq: "s4 = s3"
-    using trace_assert unfolding assert_def
-    by (cases "f_x = f_final") (auto simp: throw_no_outcome)
   from ro_receive_query_commits_layers_outcome_with_lookup_chain[OF composition_fri]
   obtain composition_layer_chunks composition_chunk where
     composition_layers:
       "fri_layers_transcript (length fl) (clength * scale)
         composition_layer_chunks composition_chunk"
     and composition_transcript:
-      "PTranscript s4 = composition_chunk @ PTranscript s5"
+      "PTranscript s3 = composition_chunk @ PTranscript t"
     and composition_chain:
-      "ro_absorb_lookup_chain s5 (PState s4) composition_chunk (PState s5)"
-    and composition_ext: "s4 \<le> s5"
-    and composition_counter: "PQueryCounter s5 = PQueryCounter s4"
+      "ro_absorb_lookup_chain t (PState s3) composition_chunk (PState t)"
+    and composition_ext: "s3 \<le> t"
+    and composition_counter: "PQueryCounter t = PQueryCounter s3"
     .
-  have t_eq: "t = s5"
-    using composition_assert unfolding assert_def
-    by (cases "x = final") (auto simp: throw_no_outcome)
   let ?chunk = "query_chunk @ trace_chunk @ composition_chunk"
   have chunk_shape:
     "verifier_query_round_chunk (index (to_nat raw)) (map snd f_fl) (map snd fl) ?chunk"
@@ -1026,10 +814,8 @@ proof -
     apply (rule exI[where x=composition_layer_chunks])
     using query_shape trace_layers composition_layers
     by simp
-  have composition_ext_s3_t: "s3 \<le> t"
-    using composition_ext s4_eq t_eq by simp
   have trace_ext_s2_t: "s2 \<le> t"
-    by (rule hash_ext_trans[OF trace_ext composition_ext_s3_t])
+    by (rule hash_ext_trans[OF trace_ext composition_ext])
   have query_ext_s1_t: "s1 \<le> t"
     by (rule hash_ext_trans[OF query_ext trace_ext_s2_t])
   have ext: "s \<le> t"
@@ -1044,10 +830,10 @@ proof -
   qed
   have trace_chain_t:
     "ro_absorb_lookup_chain t (PState s2) trace_chunk (PState s3)"
-    by (rule ro_absorb_lookup_chain_mono[OF trace_chain composition_ext_s3_t])
+    by (rule ro_absorb_lookup_chain_mono[OF trace_chain composition_ext])
   have composition_chain_t:
     "ro_absorb_lookup_chain t (PState s3) composition_chunk (PState t)"
-    using composition_chain s4_eq t_eq by simp
+    using composition_chain by simp
   have query_trace_chain:
     "ro_absorb_lookup_chain t (PState s) (query_chunk @ trace_chunk)
       (PState s3)"
@@ -1058,46 +844,25 @@ proof -
     by simp
   have transcript: "PTranscript s = ?chunk @ PTranscript t"
     using challenge_transcript query_transcript trace_transcript
-      composition_transcript s4_eq t_eq
+      composition_transcript
     by simp
   have counter: "PQueryCounter t = Suc (PQueryCounter s)"
     using challenge_counter query_counter trace_counter composition_counter
-      s4_eq t_eq
     by simp
   show ?thesis
     by (rule that[OF challenge challenge_state challenge_transcript
           challenge_ext challenge_counter chunk_shape transcript chain ext counter])
 qed
 
-lemma ro_absorb_lookup_chain_snoc:
-  assumes chain:
-    "ro_absorb_lookup_chain s start (xs @ [x]) final"
-  shows
-    "\<exists>mid.
-      ro_absorb_lookup_chain s start xs mid \<and>
-      fmlookup (HashMap s) (TranscriptAbsorb mid x) = Some final"
-  using chain
-proof (induction xs arbitrary: start)
-  case Nil
-  then show ?case by auto
-next
-  case (Cons a xs)
-  then obtain nxt where
-    lookup:
-      "fmlookup (HashMap s) (TranscriptAbsorb start a) = Some nxt"
-    and tail:
-      "ro_absorb_lookup_chain s nxt (xs @ [x]) final"
-    by auto
-  from Cons.IH[OF tail] obtain mid where
-    prefix: "ro_absorb_lookup_chain s nxt xs mid"
-    and last:
-      "fmlookup (HashMap s) (TranscriptAbsorb mid x) = Some final"
-    by blast
-  have full_prefix: "ro_absorb_lookup_chain s start (a # xs) mid"
-    using lookup prefix by auto
-  show ?case
-    using full_prefix last by blast
-qed
+lemma ro_verifier_query_round_program_outcome_extends_counter:
+  fixes s t :: "'f protocol_channel"
+  assumes outcome:
+    "Some ((), t) \<in>
+      set_pmf
+        ((ro_verifier_query_round_program fr f_fl f_final as fl final) s)"
+  shows "s \<le> t \<and> PQueryCounter t = Suc (PQueryCounter s)"
+  using ro_verifier_query_round_program_outcome_with_lookup_chain[OF outcome]
+  by blast
 
 lemma ro_absorb_lookup_chain_nonempty_final_in_output_values:
   assumes chain: "ro_absorb_lookup_chain s start xs final"
@@ -1195,7 +960,6 @@ next
     using prefix_eq x_eq by simp
 qed
 
-
 lemma ro_absorb_lookup_chain_functional:
   assumes left: "ro_absorb_lookup_chain s start xs final_left"
     and right: "ro_absorb_lookup_chain s start xs final_right"
@@ -1242,6 +1006,80 @@ proof -
         [OF builder_chain_final verifier_chain])
 qed
 
+lemma ro_verifier_query_round_supplied_head_replay:
+  fixes builder sent head_final verifier_state verifier_final :: "'f protocol_channel"
+  assumes builder_chain:
+      "ro_absorb_lookup_chain sent (PState builder) chunk (PState head_final)"
+    and recorded:
+      "fmlookup (HashMap sent)
+        (QueryIndexChallenge (PQueryCounter builder) (PState builder)) = Some raw"
+    and chunk_shape:
+      "verifier_query_round_chunk (index (to_nat raw))
+        (map snd f_fl) (map snd fl) chunk"
+    and sent_ext: "sent \<le> verifier_state"
+    and state_eq: "PState verifier_state = PState builder"
+    and counter_eq: "PQueryCounter verifier_state = PQueryCounter builder"
+    and transcript_prefix: "PTranscript verifier_state = chunk @ rest"
+    and verifier_out:
+      "Some ((),verifier_final) \<in> set_pmf
+        ((ro_verifier_query_round_program fr f_fl f_final as fl final) verifier_state)"
+  shows "PState verifier_final = PState head_final \<and>
+    PTranscript verifier_final = rest \<and> verifier_state \<le> verifier_final \<and>
+    PQueryCounter verifier_final = Suc (PQueryCounter builder) \<and>
+    fmlookup (HashMap verifier_final)
+      (QueryIndexChallenge (PQueryCounter builder) (PState builder)) = Some raw"
+proof -
+  from ro_verifier_query_round_program_outcome_with_lookup_chain[OF verifier_out]
+  obtain vraw vs1 vchunk where
+    verifier_challenge:
+      "Some (vraw,vs1) \<in> set_pmf (receive_query_index_challenge verifier_state)"
+    and verifier_chunk_shape:
+      "verifier_query_round_chunk (index (to_nat vraw))
+        (map snd f_fl) (map snd fl) vchunk"
+    and verifier_transcript:
+      "PTranscript verifier_state = vchunk @ PTranscript verifier_final"
+    and verifier_chain:
+      "ro_absorb_lookup_chain verifier_final (PState verifier_state) vchunk
+        (PState verifier_final)"
+    and verifier_ext: "verifier_state \<le> verifier_final"
+    and verifier_counter:
+      "PQueryCounter verifier_final = Suc (PQueryCounter verifier_state)"
+    by metis
+  have raw_eq: "vraw = raw"
+    using receive_query_index_challenge_matches_extended_recorded_lookup[
+      OF recorded sent_ext state_eq counter_eq verifier_challenge] by simp
+  have chunk_len:
+    "length chunk = verifier_query_round_transcript_length (index (to_nat raw))
+      (map snd f_fl) (map snd fl)"
+    by (rule verifier_query_round_chunk_length[OF chunk_shape])
+  have vchunk_len:
+    "length vchunk = verifier_query_round_transcript_length (index (to_nat vraw))
+      (map snd f_fl) (map snd fl)"
+    by (rule verifier_query_round_chunk_length[OF verifier_chunk_shape])
+  have len_eq: "length vchunk = length chunk"
+    using chunk_len vchunk_len raw_eq by simp
+  have vchunk_take: "vchunk = take (length vchunk) (PTranscript verifier_state)"
+    using verifier_transcript by simp
+  have chunk_take: "chunk = take (length chunk) (PTranscript verifier_state)"
+    using transcript_prefix by simp
+  have chunk_eq: "vchunk = chunk" using vchunk_take chunk_take len_eq by simp
+  have tail_transcript: "PTranscript verifier_final = rest"
+    using verifier_transcript transcript_prefix chunk_eq by simp
+  have sent_ext_final: "sent \<le> verifier_final"
+    by (rule hash_ext_trans[OF sent_ext verifier_ext])
+  have verifier_chain_builder:
+    "ro_absorb_lookup_chain verifier_final (PState builder) chunk (PState verifier_final)"
+    using verifier_chain state_eq chunk_eq by simp
+  have state_sync: "PState head_final = PState verifier_final"
+    by (rule ro_absorb_lookup_chain_same_final_state[
+      OF builder_chain verifier_chain_builder sent_ext_final])
+  have recorded_final:
+    "fmlookup (HashMap verifier_final)
+      (QueryIndexChallenge (PQueryCounter builder) (PState builder)) = Some raw"
+    by (rule hash_extension_lookup[OF recorded sent_ext_final])
+  show ?thesis
+    using state_sync tail_transcript verifier_ext verifier_counter counter_eq recorded_final by simp
+qed
 
 lemma ro_checked_staged_query_program_Suc_verifier_round_syncE:
   fixes builder sent verifier_state verifier_state' :: "'f protocol_channel"
@@ -1250,9 +1088,8 @@ lemma ro_checked_staged_query_program_Suc_verifier_round_syncE:
     and bound: "i + Suc n \<le> length (query_opening_budgets budgets)"
     and builder_out:
       "Some (chunks, sent) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_query_program A trace_roots composition_roots
+        set_pmf
+          ((ro_checked_staged_query_program A trace_roots composition_roots
               i (Suc n)) builder)"
     and sent_ext: "sent \<le> verifier_state"
     and state_eq: "PState verifier_state = PState builder"
@@ -1263,19 +1100,17 @@ lemma ro_checked_staged_query_program_Suc_verifier_round_syncE:
     and composition_roots_eq: "composition_roots = map snd fl"
     and verifier_out:
       "Some ((), verifier_state') \<in>
-        set_dist
-          (execute
-            (ro_verifier_query_round_program fr f_fl f_final as fl final)
+        set_pmf
+          ((ro_verifier_query_round_program fr f_fl f_final as fl final)
             verifier_state)"
   obtains raw chunk chunks' s1 s2 s3 where
-    "Some (raw, s1) \<in> set_dist (execute receive_query_index_challenge builder)"
-    "Some (chunk, s2) \<in> set_dist (execute (query_opening_stage A i raw) s1)"
+    "Some (raw, s1) \<in> set_pmf (receive_query_index_challenge builder)"
+    "Some (chunk, s2) \<in> set_pmf ((query_opening_stage A i raw) s1)"
     "verifier_query_round_chunk (index (to_nat raw)) trace_roots composition_roots chunk"
-    "Some ((), s3) \<in> set_dist (execute (ro_record_staged_messages chunk) s2)"
+    "Some ((), s3) \<in> set_pmf ((ro_record_staged_messages chunk) s2)"
     "Some (chunks', sent) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_query_program A trace_roots composition_roots
+      set_pmf
+        ((ro_checked_staged_query_program A trace_roots composition_roots
             (Suc i) n) s3)"
     "chunks = chunk # chunks'"
     "PState verifier_state' = PState s3"
@@ -1284,123 +1119,32 @@ lemma ro_checked_staged_query_program_Suc_verifier_round_syncE:
     "PQueryCounter verifier_state' = Suc (PQueryCounter builder)"
     "ro_absorb_lookup_chain sent (PState builder) chunk (PState s3)"
 proof -
-  from ro_checked_staged_query_program_Suc_synchronizationE
-      [OF controlled bound builder_out]
   obtain raw chunk chunks' s1 s2 s3 where
-    builder_challenge:
-      "Some (raw, s1) \<in>
-        set_dist (execute receive_query_index_challenge builder)"
-    and stage:
-      "Some (chunk, s2) \<in>
-        set_dist (execute (query_opening_stage A i raw) s1)"
+    challenge: "Some (raw,s1) \<in> set_pmf (receive_query_index_challenge builder)"
+    and stage: "Some (chunk,s2) \<in> set_pmf ((query_opening_stage A i raw) s1)"
     and chunk_shape:
-      "verifier_query_round_chunk (index (to_nat raw))
-        trace_roots composition_roots chunk"
-    and record_out:
-      "Some ((), s3) \<in>
-        set_dist (execute (ro_record_staged_messages chunk) s2)"
-    and rest:
-      "Some (chunks', sent) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_query_program A trace_roots composition_roots
-              (Suc i) n) s3)"
+      "verifier_query_round_chunk (index (to_nat raw)) trace_roots composition_roots chunk"
+    and record_out: "Some ((),s3) \<in> set_pmf ((ro_record_staged_messages chunk) s2)"
+    and tail: "Some (chunks',sent) \<in> set_pmf
+      ((ro_checked_staged_query_program A trace_roots composition_roots (Suc i) n) s3)"
     and chunks_eq: "chunks = chunk # chunks'"
-    and builder_ext: "builder \<le> s1"
-    and builder_state_s1: "PState s1 = PState builder"
-    and builder_counter_s1:
-      "PQueryCounter s1 = Suc (PQueryCounter builder)"
-    and s3_sent: "s3 \<le> sent"
-    and counter_s3: "PQueryCounter s3 = Suc (PQueryCounter builder)"
-    and builder_chain:
-      "ro_absorb_lookup_chain sent (PState builder) chunk (PState s3)"
+    and head_chain: "ro_absorb_lookup_chain sent (PState builder) chunk (PState s3)"
     and recorded:
       "fmlookup (HashMap sent)
         (QueryIndexChallenge (PQueryCounter builder) (PState builder)) = Some raw"
-    .
-  from ro_verifier_query_round_program_outcome_with_lookup_chain[OF verifier_out]
-  obtain vraw vs1 vchunk where
-    verifier_challenge:
-      "Some (vraw, vs1) \<in>
-        set_dist (execute receive_query_index_challenge verifier_state)"
-    and verifier_challenge_state:
-      "PState vs1 = PState verifier_state"
-    and verifier_challenge_transcript:
-      "PTranscript vs1 = PTranscript verifier_state"
-    and verifier_challenge_ext: "verifier_state \<le> vs1"
-    and verifier_challenge_counter:
-      "PQueryCounter vs1 = Suc (PQueryCounter verifier_state)"
-    and verifier_chunk_shape:
-      "verifier_query_round_chunk (index (to_nat vraw))
-        (map snd f_fl) (map snd fl) vchunk"
-    and verifier_transcript:
-      "PTranscript verifier_state = vchunk @ PTranscript verifier_state'"
-    and verifier_chain:
-      "ro_absorb_lookup_chain verifier_state' (PState verifier_state) vchunk
-        (PState verifier_state')"
-    and verifier_ext: "verifier_state \<le> verifier_state'"
-    and verifier_counter:
-      "PQueryCounter verifier_state' = Suc (PQueryCounter verifier_state)"
-    .
-  have challenge_match:
-    "vraw = raw \<and>
-      PState vs1 = PState builder \<and>
-      PTranscript vs1 = PTranscript verifier_state \<and>
-      verifier_state \<le> vs1 \<and>
-      PQueryCounter vs1 = Suc (PQueryCounter builder) \<and>
-      fmlookup (HashMap vs1)
-        (QueryIndexChallenge (PQueryCounter builder) (PState builder)) =
-        Some raw"
-    by (rule receive_query_index_challenge_matches_extended_recorded_lookup
-        [OF recorded sent_ext state_eq counter_eq verifier_challenge])
-  have vraw_eq: "vraw = raw"
-    using challenge_match by simp
-  have chunk_len:
-    "length chunk =
-      verifier_query_round_transcript_length (index (to_nat raw))
-        trace_roots composition_roots"
-    by (rule verifier_query_round_chunk_length[OF chunk_shape])
-  have vchunk_len:
-    "length vchunk =
-      verifier_query_round_transcript_length (index (to_nat vraw))
-        (map snd f_fl) (map snd fl)"
-    by (rule verifier_query_round_chunk_length[OF verifier_chunk_shape])
-  have len_eq: "length vchunk = length chunk"
-    using vchunk_len chunk_len vraw_eq trace_roots_eq composition_roots_eq
-    by simp
-  have builder_prefix:
-    "PTranscript verifier_state = chunk @ List.concat chunks' @ rest"
+    by (rule ro_checked_staged_query_program_Suc_synchronizationE[
+      OF controlled bound builder_out]) auto
+  have shape:
+    "verifier_query_round_chunk (index (to_nat raw)) (map snd f_fl) (map snd fl) chunk"
+    using chunk_shape trace_roots_eq composition_roots_eq by simp
+  have prefix:
+    "PTranscript verifier_state = chunk @ (List.concat chunks' @ rest)"
     using transcript_prefix chunks_eq by simp
-  have vchunk_take:
-    "vchunk = take (length vchunk) (PTranscript verifier_state)"
-    using verifier_transcript by simp
-  have chunk_take:
-    "chunk = take (length chunk) (PTranscript verifier_state)"
-    using builder_prefix by simp
-  have vchunk_eq: "vchunk = chunk"
-    using vchunk_take chunk_take len_eq by simp
-  have tail_transcript:
-    "PTranscript verifier_state' = List.concat chunks' @ rest"
-    using verifier_transcript builder_prefix vchunk_eq by simp
-  have sent_ext_final: "sent \<le> verifier_state'"
-    by (rule hash_ext_trans[OF sent_ext verifier_ext])
-  have verifier_chain_builder:
-    "ro_absorb_lookup_chain verifier_state' (PState builder) chunk
-      (PState verifier_state')"
-    using verifier_chain state_eq vchunk_eq by simp
-  have state_sync:
-    "PState s3 = PState verifier_state'"
-    by (rule ro_absorb_lookup_chain_same_final_state
-        [OF builder_chain verifier_chain_builder sent_ext_final])
-  have state_sync': "PState verifier_state' = PState s3"
-    using state_sync by simp
-  have verifier_counter_builder:
-    "PQueryCounter verifier_state' = Suc (PQueryCounter builder)"
-    using verifier_counter counter_eq by simp
+  note replay = ro_verifier_query_round_supplied_head_replay[
+    OF head_chain recorded shape sent_ext state_eq counter_eq prefix verifier_out]
   show ?thesis
-    by (rule that[OF builder_challenge stage chunk_shape record_out rest
-          chunks_eq state_sync' tail_transcript verifier_ext
-          verifier_counter_builder builder_chain])
+    by (rule that[OF challenge stage chunk_shape record_out tail chunks_eq])
+      (use replay head_chain  in auto)
 qed
 
 end

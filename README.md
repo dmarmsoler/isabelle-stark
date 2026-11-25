@@ -1,89 +1,156 @@
 # Isabelle/STARK: Mechanized Soundness for a STARK-Style Protocol
 
-This repository formalizes a STARK-style protocol in Isabelle/HOL, connecting
-an executable probabilistic verifier to honest completeness and query-bounded
-soundness for adaptive Fiat–Shamir transcript producers.
+This Isabelle/HOL development proves honest completeness and query-bounded
+soundness for a STARK-style protocol with adaptive, privately randomized
+Fiat–Shamir transcript producers. Native PMFs/SPMFs and CryptHOL model probability
+and oracle interaction; a separate deterministic companion provides executable
+prover/verifier instances.
 
-The certified square-sequence instance bounds false-endpoint acceptance by
-`2^-137` for every modeled FS program satisfying `fs_query_bound (2^20) P`,
-using a certified 192-bit field, trace length 1024 and 640 query repetitions.
-Correct endpoints have honest acceptance probability one in the same final
-verifier. These are fixed-statement, classical field-valued ROM results.
-The development does not prove zero knowledge, knowledge extraction, QROM
-security, correspondence to a deployed bit-hash implementation, or an
-unrestricted 137-bit work factor.
+For fixed square-sequence endpoints in the certified 192-bit field, incorrect
+endpoints have acceptance probability at most `2^-137` for every modeled
+producer satisfying `fs_query_bound (2^20) P`. The profile has trace length
+1024, scale 64 and 640 query repetitions. Correct endpoints have honest acceptance
+probability one in the same final absorbing verifier.
 
-## Main results and retained example
+## Main results
 
-[PUBLICATION.md](PUBLICATION.md#claim-to-theorem-map) maps the ten selected
-publication results to their exact theorem names. The build-checked
-[Publication_Manifest](Soundness/Publication_Manifest.thy) exports their
-statements, explicit premises and trust information. The results cover square
-workload semantics, honest RO acceptance, the shared verifier, adaptive and
-private-randomness FS transport, replay allowance, generic first-root
-soundness, the ledger comparison and the concrete `2^-137` certificate.
+- [Generic completeness](Completeness/Completeness_Verifier.thy):
+  `verification.completeness` gives zero execution-failure probability under
+  honest trace validity and the enclosing locale assumptions. The separate
+  [honest RO theorem](Soundness/Square_Sequence_192_RO_Completeness.thy) proves
+  acceptance one for the actual absorbing-RO square experiment.
+- [Generic optimized soundness](Soundness/FS_Optimized_Soundness.thy):
+  `soundness.fs_optimized_soundness` combines a false statement and
+  `fs_query_bound Q P` with the locale assumptions to bound acceptance by
+  `fs_optimized_parameter_error N Q`. It instantiates the
+  [first-root soundness theorem](Soundness/FS_First_Root_Soundness.thy).
+- [Cutoff guarantees](Soundness/FS_Cutoff_Optimality.thy): the optimized error
+  is no larger than the complete first-root error at any natural cutoff pair.
+  The [concrete optimization](Soundness/FS_Square_Optimized.thy) certifies the
+  lexicographically selected pair `(10581,10581)`. This optimizes the existing
+  upper-bound family, not actual attack probability or protocol parameters.
+- [Concrete ordinary](Soundness/FS_Square_192_137.thy) and
+  [optimized](Soundness/FS_Square_Optimized.thy) square endpoints certify the
+  `2^-137` bound under the original incorrect-endpoint and query-cap premises.
 
-The small executable [Square Sequence example](Examples/Square_Sequence.thy)
-over GF(5) is also retained. It is checked in `Stark_Examples` and appears in
-the generated proof document. The certified 192-bit instance is a separate
-mathematical example: its generator is chosen from proved existence rather
-than supplied as an extracted executable numeral.
+The [thirteen-statement claim map](PUBLICATION.md#thirteen-statement-claim-map)
+lists the selected publication interfaces. The build-checked
+[Publication_Manifest](Soundness/Publication_Manifest.thy) exports their typed
+statements, explicit premises and trust information. Generic locale assumptions
+remain premises; the concrete interpretation discharges its field, domain and
+workload obligations. Separate 128/135-bit security endpoints are historical;
+some 135-labelled arithmetic remains a required dependency.
 
-The release contains 487 theories: exactly the transitive repository theory
-imports of `Publication_Manifest` and `Square_Sequence`, including those two
-entry points. All Core, Completeness and Examples theories remain.
-The cleanup removes 84 Soundness theories outside this closure and does not
-change any retained proof source or theorem statement. Historical-looking
-theories still imported by the selected results remain necessary for this
-unmodified proof route.
+## Architecture and repository layout
 
-## Repository layout
+The four proof components are algebra/FRI, Merkle authentication, Fiat–Shamir
+and concrete composition. Shared evidence, probability and accounting libraries
+support them. The actual FS compiler and STARK event-cover proof remain
+protocol-specific; [ARCHITECTURE.md](ARCHITECTURE.md) explains the boundaries.
 
-| Path                           | Contents                                                                               |
-| ------------------------------ | -------------------------------------------------------------------------------------- |
-| [Core/](Core/)                 | Probability, channels, Merkle trees, the finite-field example and protocol definitions |
-| [Completeness/](Completeness/) | Honest completeness of the core prover/verifier execution                              |
-| [Examples/](Examples/)         | Executable GF(5) example, prime-field certification and scalable square workload       |
-| [Soundness/](Soundness/)       | Soundness, FS transport/accounting and concrete honest RO completeness                 |
-| [ROOT](ROOT)                   | The four Isabelle sessions and proof-document configuration                            |
+[Native_State_Interface](Probability/Native_State_Interface.thy) provides thin
+state combinators over `'s ⇒ ('a × 's) spmf`. PMFs sample total values, SPMFs
+represent computations with failure, and CryptHOL GPVs express oracle
+interaction.
 
-## Requirements
+| Path | Contents |
+| --- | --- |
+| [Mathematics/](Mathematics/) | Independent algebra, evaluation codes and FRI agreement/counting bounds |
+| [Evidence/](Evidence/) | Deterministic certificates, lookup paths and collision extraction |
+| [Probability/](Probability/) | Native state, observation, replay and probability-bound interfaces |
+| [CryptHOL/](CryptHOL/) | Oracle execution, replay, accounting and generic Merkle reduction |
+| [Core/](Core/) | Channels, Merkle programs, field example and protocol definitions |
+| [Bridges/](Bridges/) | Polynomial-library compatibility |
+| [Completeness/](Completeness/) | Generic honest completeness of the core execution |
+| [Soundness/](Soundness/) | Concrete execution evidence, FS reduction/composition, bounds and honest RO completeness |
+| [Examples/](Examples/) | GF(5) instance, prime-field certificates and square workload |
+| [Execution/](Execution/) | Deterministic interpreter, native correspondence and executable instances |
+| [ROOT](ROOT), [Evidence/ROOT](Evidence/ROOT), [ROOTS](ROOTS) | Twelve daily proof sessions |
+| [Publication/](Publication/) | Optional native proof-document session and template |
+
+## Executable companion
+
+The companion supplies GF(5) and prime192 generated SML instances with
+whole-outcome native correspondence, including failure and final states.
+Cache erasure retains its cache-consistency premise. Fixed-hash execution is
+not identified with the random-oracle distribution.
+
+The prime192 runtime uses trace length 32, scale 4, eight queries and a separately
+certified explicit generator 23. The published security profile uses
+1024/64/640 and its choice-defined generator. These instances and guarantees
+are distinct. See [execution and runtime coverage](REPRODUCING.md#execution-and-runtime-coverage)
+for the session checks and standalone workflow. To run both generated examples,
+their runtime assertions and Python fixture comparisons:
+
+```sh
+tools/run-stark-execution.sh
+```
+
+The runner also supports `--example gf5` and `--example prime192`.
+
+## Requirements and checking
 
 - Isabelle2025-2.
-- AFP snapshot `afp-2026-08-07` for Isabelle2025-2, installed as a component.
-- The TeX toolchain required by Isabelle's configured PDF output.
-- Optional, for the separate technical report: `latexmk`, `pdflatex` and `bibtex`.
+- AFP snapshot `afp-2026-08-07`, installed as an Isabelle component.
+- For standalone runtime checks: Bash and Python 3; the runner uses Isabelle's
+  bundled Poly/ML.
+- For the optional proof PDF: `latexmk` and Isabelle's configured LuaLaTeX toolchain.
+- For authored reports: `latexmk`, PDFLaTeX, BibTeX and their document packages.
 
-## Building and checking
+[REPRODUCING.md](REPRODUCING.md#requirements) gives the pinned AFP download,
+SHA-256 checksum and component-registration commands.
 
-Run the normal build for all four sessions, including the executable example:
+With the Isabelle launcher on `PATH`, run from the repository root:
 
 ```sh
 isabelle build -D .
 ```
 
-Individual sessions can be built separately:
+This checks all twelve daily sessions without requiring TeX or regenerating the
+proof PDF. To generate [output/document.pdf](output/document.pdf), run the
+separate native publication build:
 
 ```sh
-isabelle build -d . Stark_Core
-isabelle build -d . Stark_Completeness
-isabelle build -d . Stark_Examples
-isabelle build -d . Stark
+isabelle build -d . -D Publication
 ```
+
+The optional session selects 347 local theories, all rendered through Isabelle's
+generated LaTeX; the 13 execution theories remain outside the proof PDF. It is
+absent from [ROOTS](ROOTS), so routine builds retain the `Stark_Core` parent heap.
+[REPRODUCING.md](REPRODUCING.md#optional-native-proof-document) explains its extra
+replay cost.
+
+After the daily proof build, export the thirteen-statement manifest without another build:
+
+```sh
+stark_manifest_dir=$(mktemp -d)
+isabelle export -n -d . -O "$stark_manifest_dir" \
+  -x '*Publication_Manifest:publication/*' Stark
+printf 'Manifest exports: %s\n' "$stark_manifest_dir"
+```
+
+The export contains `manifest.txt` and `imported-axioms.txt`. The latter is an
+imported-environment inventory, not a minimal per-theorem axiom certificate.
+See [REPRODUCING.md](REPRODUCING.md) for proof checking, statement exports and
+document generation.
 
 ## Reading guide
 
-1. [PUBLICATION.md](PUBLICATION.md): claims, assumptions, theorem map and limits.
-2. [Core/Stark.thy](Core/Stark.thy): protocol definitions and locales.
-3. [Examples/Square_Sequence.thy](Examples/Square_Sequence.thy): executable small-field instance.
-4. [FS_Adversary_Model](Soundness/FS_Adversary_Model.thy),
+1. [PUBLICATION.md](PUBLICATION.md): claims, assumptions and theorem map.
+2. [ARCHITECTURE.md](ARCHITECTURE.md): component responsibilities and proof roadmap.
+3. [Core/Stark.thy](Core/Stark.thy) and
+   [Native_State_Interface](Probability/Native_State_Interface.thy): protocol and native execution.
+4. [Completeness_Verifier](Completeness/Completeness_Verifier.thy) and
+   [actual honest RO acceptance](Soundness/Square_Sequence_192_RO_Completeness.thy).
+5. [FS_Adversary_Model](Soundness/FS_Adversary_Model.thy),
    [FS_Adaptive_Staged_Embedding](Soundness/FS_Adaptive_Staged_Embedding.thy) and
-   [FS_Replay_Allowance](Soundness/FS_Replay_Allowance.thy): attacker language,
-   acceptance transport and operational allowance.
-5. [FS_First_Root_Soundness](Soundness/FS_First_Root_Soundness.thy) and
-   [FS_Square_192_137](Soundness/FS_Square_192_137.thy): generic and concrete soundness.
-6. [Square_Sequence_192_RO_Completeness](Soundness/Square_Sequence_192_RO_Completeness.thy):
-   honest acceptance by the absorbing RO verifier.
+   [FS_Replay_Allowance](Soundness/FS_Replay_Allowance.thy): original attack,
+   compiled experiment, correspondence and sufficient query costs.
+6. [FS_First_Root_Soundness](Soundness/FS_First_Root_Soundness.thy),
+   [FS_Optimized_Soundness](Soundness/FS_Optimized_Soundness.thy) and
+   [FS_Cutoff_Optimality](Soundness/FS_Cutoff_Optimality.thy).
+7. [FS_Square_192_137](Soundness/FS_Square_192_137.thy) and
+   [FS_Square_Optimized](Soundness/FS_Square_Optimized.thy): certified application.
 
 ## Related work and contribution
 
@@ -98,7 +165,9 @@ This project connects ideas from several lines of research:
   [simplified FRI soundness proof](https://eprint.iacr.org/2025/1993) and the
   [simple-rbr-fri Lean project](https://github.com/zksecurity/simple-rbr-fri)
   are closely related to the mutual correlated agreement (MCA) reasoning
-  used here. The Lean project formalizes FRI soundness and completeness.
+  used here. The Lean project formalizes round-by-round soundness and perfect
+  completeness; its [status description](https://github.com/zksecurity/simple-rbr-fri#status)
+  notes that a supporting instantiation lemma remains unformalized.
 - [WHIR](https://eprint.iacr.org/2024/1586) develops related polynomial
   proximity tests with fast verification and supplies supporting mathematics
   referenced by the simplified FRI formalization.
@@ -116,8 +185,9 @@ This project connects ideas from several lines of research:
   that algebraic constraints correctly describe Cairo program execution.
 - [VCVio](https://eprint.iacr.org/2024/1819) provides Lean proofs about
   oracle computations and Fiat–Shamir for sigma protocols.
-  [CryptHOL](https://eprint.iacr.org/2017/753) provides Isabelle infrastructure
-  for probabilistic games and cryptographic security proofs.
+- [CryptHOL](https://eprint.iacr.org/2017/753) provides Isabelle infrastructure
+  for probabilistic games and cryptographic security proofs. This development
+  uses CryptHOL's GPV/oracle infrastructure alongside Isabelle's PMF/SPMF libraries.
 
 Isabelle/STARK's distinctive contribution is a machine-checked connection
 between the meaning of a computation, honest acceptance and a concrete bound
@@ -129,7 +199,9 @@ and bias in query sampling.
 This integration yields the square-sequence guarantee stated above, with the
 field and domain obligations and the numerical probability bound proved in
 Isabelle. It also provides reusable proofs connecting adaptive Fiat–Shamir
-execution to the staged soundness analysis.
+execution to the staged soundness analysis. The [report](report/main.pdf)
+gives a more detailed comparison; [PUBLICATION.md](PUBLICATION.md) states the
+precise guarantees and their scope.
 
 ## Acknowledgements
 

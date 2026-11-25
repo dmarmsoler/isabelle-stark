@@ -1,15 +1,13 @@
+(*  Title:      Soundness_FRI_Correlated_Agreement_Guarded_Rectangles.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Correlated_Agreement_Guarded_Rectangles
- imports Stark.Soundness_FRI_Correlated_Agreement_Adaptive_Charging
-   Stark.Soundness_FRI_Robust_Balanced_Decoded_Rectangle
-   Stark.Soundness_FRI_Conditioned_Explicit_Residual_Complete_List_Classification
+ imports
+  "Stark.Soundness_FRI_Correlated_Agreement_Residual_Bridge" "Stark.Soundness_FRI_Robust_Decoded_Semantics" "Stark.Soundness_FRI_Robust_Decoded_Rectangle" "Stark.Soundness_FRI_Query_Head_Adaptive_Rectangle_Family" "Stark.Soundness_FRI_Conditioned_Composition_Outcome_Bridge" "Stark.Soundness_FRI_Conditioned_Explicit_Residual_Complete_List_Classification"
 begin
-section \<open>Guarded correlated-agreement query families\<close>
-text \<open>
-  These auxiliary sets retain the active-chain, exact degree and distance guards.
-  Ineligible families are empty; no empty global intersection is used as a finite
-  query set. Stability uses the already charged Merkle target complements.
-  The near-code branch permits separate trace and composition distance cutoffs.
-\<close>
 
 context soundness
 begin
@@ -52,11 +50,6 @@ lemma fri_mca_root_distance_stable:
  shows "fri_rs_distance_to_code k xs (nth (conceptual_table u rt n)) =
    fri_rs_distance_to_code k xs (nth (conceptual_table s rt n))"
  by (simp only: conceptual_table_prefix_stable_if_no_target[OF ext no_hit])
-
-lemma fri_mca_empty_chain:
- "\<not> fri_mca_chain_bad_event d ts [] challenges s"
- "\<not> fri_mca_chain_bad_event d ts roots [] s"
- by (simp_all add: fri_mca_chain_bad_event_def)
 
 lemma fri_mca_composition_zero_distance:
  assumes empty: "staged_composition_fri_roots data = []"
@@ -122,15 +115,6 @@ lemma fri_mca_guarded_subset:
  unfolding fri_mca_guarded_indices_def
  using fri_mca_global_subset_query_space by simp
 
-lemma fri_mca_trace_bad_head_cong:
- "fri_mca_trace_builder_bad (ro_query_head_data data) s = fri_mca_trace_builder_bad data s"
- by (simp add: fri_mca_trace_builder_bad_def ro_query_head_data_def)
-
-lemma fri_mca_composition_bad_head_cong:
- "fri_mca_composition_builder_bad (ro_query_head_data data) s = fri_mca_composition_builder_bad data s"
- by (simp add: fri_mca_composition_builder_bad_def ro_query_head_data_def)
-
-
 lemma fri_mca_support_threshold_mono:
  assumes mn: "m \<le> n"
  shows "fri_mca_support_threshold m ts \<le> fri_mca_support_threshold n ts"
@@ -165,7 +149,6 @@ next
        fri_mca_chain_stable[OF ext no_hit]
        fri_mca_global_residual_stable[OF ext no_hit])
 qed
-
 
 definition mca_decoded_semantic_query_index_bound :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
  "mca_decoded_semantic_query_index_bound rT rC =
@@ -214,9 +197,9 @@ proof -
        intro: fri_mca_near_code_semantic_bound[OF ol cl])
 qed
 
-definition ro_mca_rectangle_error :: "nat \<Rightarrow> staged_budgets \<Rightarrow> prob" where
+definition ro_mca_rectangle_error :: "nat \<Rightarrow> staged_budgets \<Rightarrow> real" where
  "ro_mca_rectangle_error B budgets =
-  (nnreal (query_raw_preimage_card_envelope B) / nnreal size) ^
+  (real (query_raw_preimage_card_envelope B) / real size) ^
     (rounds - staged_attacker_query_budget budgets)"
 
 lemma wp_ro_mca_decoded_semantic_rectangle:
@@ -256,4 +239,5 @@ proof -
 qed
 
 end
+
 end

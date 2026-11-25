@@ -1,16 +1,13 @@
-(*  Title:      Stark/Completeness_Verifier.thy
+(*  Title:      Completeness_Verifier.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Completeness_Verifier
-  imports Completeness_FRI
+  imports
+  "Stark_Completeness.Completeness_Replay" "Stark_Completeness.Completeness_FRI"
 begin
-
-section \<open>Final Completeness Proof\<close>
-
-text \<open>Final honest verifier query-round replay and completeness theorem.\<close>
 
 context verification
 begin
@@ -45,8 +42,7 @@ lemma honest_fri_decommitments_mfold_no_failure:
       "PTranscript start = fri_decommitment_transcript idx (butlast (zip ls ms)) @ rest"
     and start_ext: "s6 \<le> start"
   shows
-    "None \<notin> dom (dist (execute
-      (mfold (idx, x0, len0, 1) (v.receive_query_commits (zip challenges roots)))
+    "None \<notin> set_pmf (((mfold (idx, x0, len0, 1) (v.receive_query_commits (zip challenges roots)))
       start))"
 proof -
   let ?fl =
@@ -73,7 +69,7 @@ proof -
   have step_nf:
     "\<And>j m a st. j < length ?fl \<Longrightarrow>
       m = ?fl ! j \<Longrightarrow> I j a st \<Longrightarrow>
-      None \<notin> dom (dist (execute (m a) st))"
+      None \<notin> set_pmf (((m a) st))"
   proof -
     fix j m a st
     assume j_lt_fl: "j < length ?fl"
@@ -213,7 +209,7 @@ proof -
     have created_j:
       "p.created_tree (ls ! j) (ms ! j) s6"
       by (rule created) (use j_lt len_ls len_ms in simp_all)
-    show "None \<notin> dom (dist (execute (m a) st))"
+    show "None \<notin> set_pmf (((m a) st))"
       unfolding step_eq
     proof (rule honest_fri_layer_decommitment_step_created_next_value_domain(1)[
         where rest="fri_decommitment_transcript i (drop (Suc j) ?bl) @ rest"])
@@ -260,20 +256,19 @@ proof -
     qed
   qed
   have nf_map:
-    "None \<notin> dom (dist (execute
-      (mfold (idx, x0, len0, 1) (map (\<lambda>m. m) ?fl)) start))"
+    "None \<notin> set_pmf (((mfold (idx, x0, len0, 1) (map (\<lambda>m. m) ?fl)) start))"
   proof (rule no_failure_mfold_map_indexI[
       where I=I and xs="?fl" and F="\<lambda>m. m", OF init_I])
     show "\<And>j m a st. j < length ?fl \<Longrightarrow>
       m = ?fl ! j \<Longrightarrow> I j a st \<Longrightarrow>
-      None \<notin> dom (dist (execute (m a) st))"
+      None \<notin> set_pmf (((m a) st))"
       by (rule step_nf)
   next
     fix j m a st y t
     assume j_lt_fl: "j < length ?fl"
       and m_eq: "m = ?fl ! j"
       and inv: "I j a st"
-      and out: "Some (y, t) \<in> set_dist (execute (m a) st)"
+      and out: "Some (y, t) \<in> set_pmf ((m a) st)"
     have j_lt: "j < n"
       using j_lt_fl fl_len by presburger
     obtain i x len pw where a_eq: "a = (i, x, len, pw)"
@@ -408,8 +403,7 @@ proof -
       by (rule created) (use j_lt len_ls len_ms in simp_all)
     have out':
       "Some (y, t) \<in>
-        set_dist (execute
-          (fri_verifier_layer (challenges ! j) (roots ! j) i x len pw) st)"
+        set_pmf ((fri_verifier_layer (challenges ! j) (roots ! j) i x len pw) st)"
       using out unfolding step_eq .
     have step_res:
       "y =
@@ -460,8 +454,7 @@ proof -
         (p.h ^ i * shift) ^ pw * (p.h ^ i * shift) ^ pw"
         using next_domain .
       show "Some (y, t) \<in>
-        set_dist (execute
-          (fri_verifier_layer (challenges ! j) (roots ! j) i x len pw) st)"
+        set_pmf ((fri_verifier_layer (challenges ! j) (roots ! j) i x len pw) st)"
         using out' .
     qed
     have i_next:
@@ -558,8 +551,7 @@ lemma honest_fri_decommitments_mfold_outcome:
     and start_ext: "s6 \<le> start"
     and outcome:
       "Some ((i, x, len, pw), t) \<in>
-        set_dist (execute
-          (mfold (idx, x0, len0, 1)
+        set_pmf ((mfold (idx, x0, len0, 1)
             (v.receive_query_commits (zip challenges roots))) start)"
   shows
     "i = idx mod length (ls ! n) \<and>
@@ -600,8 +592,7 @@ proof -
     using idx_bound x0_eq len0_eq start_tr start_ext by simp
   have outcome_map:
     "Some ((i, x, len, pw), t) \<in>
-      set_dist (execute
-        (mfold (idx, x0, len0, 1) (map (\<lambda>m. m) ?fl)) start)"
+      set_pmf ((mfold (idx, x0, len0, 1) (map (\<lambda>m. m) ?fl)) start)"
     using outcome by simp
   have final_I: "I (length ?fl) (i, x, len, pw) t"
   proof (rule mfold_map_index_outcome_invariantI[
@@ -610,7 +601,7 @@ proof -
     assume j_lt_fl: "j < length ?fl"
       and m_eq: "m = ?fl ! j"
       and inv: "I j a st"
-      and out: "Some (y, t') \<in> set_dist (execute (m a) st)"
+      and out: "Some (y, t') \<in> set_pmf ((m a) st)"
     have j_lt: "j < n"
       using j_lt_fl fl_len by presburger
     obtain ii xx lenn pww where a_eq: "a = (ii, xx, lenn, pww)"
@@ -758,8 +749,7 @@ proof -
       by (rule created) (use j_lt len_ls len_ms in simp_all)
     have out':
       "Some (y, t') \<in>
-        set_dist (execute
-          (fri_verifier_layer (challenges ! j) (roots ! j) ii xx lenn pww) st)"
+        set_pmf ((fri_verifier_layer (challenges ! j) (roots ! j) ii xx lenn pww) st)"
       using out unfolding step_eq .
     have step_res:
 	      "y =
@@ -813,8 +803,7 @@ proof -
         (p.h ^ ii * shift) ^ pww * (p.h ^ ii * shift) ^ pww"
         using next_domain .
       show "Some (y, t') \<in>
-        set_dist (execute
-          (fri_verifier_layer (challenges ! j) (roots ! j) ii xx lenn pww) st)"
+        set_pmf ((fri_verifier_layer (challenges ! j) (roots ! j) ii xx lenn pww) st)"
         using out' .
     qed
     have i_next:
@@ -923,730 +912,14 @@ proof -
 	  qed
 	qed
 
-lemma honest_query_prefix_fri_mfold_no_failure:
-  assumes htv: "honest_trace_valid"
-    and create_f:
-      "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and cp'_def: "cp' = p.cp as p.f_powers"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and len_ps: "length ps = Suc nrounds"
-    and len_ds: "length ds = Suc nrounds"
-    and len_ls: "length ls = Suc nrounds"
-    and len_ms: "length ms = Suc nrounds"
-    and layers:
-      "\<And>i. i < length ps \<Longrightarrow> i < length ds \<Longrightarrow> i < length ls \<Longrightarrow>
-        ls ! i = map (poly (ps ! i)) (ds ! i)"
-    and created:
-      "\<And>i. i < length ls \<Longrightarrow> i < length ms \<Longrightarrow>
-        p.created_tree (ls ! i) (ms ! i) s6"
-    and init_len: "length (p.cp_eval as) = 2 ^ N"
-    and n_le_N: "nrounds \<le> N"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and idx_def: "idx' = p.index (to_nat idx)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-    and replay: "replay_state = verifier_replay_state prover_state"
-    and prefix_out:
-      "Some ((fr, as', dg, fl, final, idxv, fv), t) \<in>
-        set_dist (execute
-          (do {
-            fr \<leftarrow> p.read;
-            as' \<leftarrow> mmap (replicate (length spec)
-              (do {
-                a0 \<leftarrow> p.receive_alpha_challenge;
-                let a0' = a0;
-                a1 \<leftarrow> p.read;
-                let a1' = a1;
-                assert (a0' = a1');
-                return a1'
-              }));
-            dg \<leftarrow> p.read;
-            assert (to_nat dg \<le> p.maxDegree);
-            fl \<leftarrow> ntimes v.receive_fri_commits nrounds;
-            final \<leftarrow> p.read;
-            idxv \<leftarrow> p.receive_query_index_challenge;
-            let idxv' = p.index (to_nat idxv);
-            fv \<leftarrow> mmap (v.check_decommit_on_query fr idxv');
-            return (fr, as', dg, fl, final, idxv, fv)
-          }) replay_state)"
-    and fl_eq: "fl = zip challenges roots"
-    and len_roots: "length roots = nrounds"
-    and len_challenges: "length challenges = nrounds"
-    and roots_aligned: "\<And>j. j < nrounds \<Longrightarrow> roots ! j = value (ms ! j)"
-    and successors:
-      "\<And>j. j < nrounds \<Longrightarrow>
-        p.next_fri_layer (ps ! j) (ds ! j) (challenges ! j) =
-          (ps ! Suc j, ds ! Suc j, ls ! Suc j)"
-  shows
-    "None \<notin> dom (dist (execute
-      (mfold
-        (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-        (v.receive_query_commits fl)) t))"
-proof -
-	  have ls0: "ls ! 0 = p.cp_eval as"
-	    using fri_commit_initial_heads(3)[OF fri] .
-  have idx_bound: "idx' < length (ls ! 0)"
-    using idx_def index_less_domain cp_eval_length ls0 by simp
-  have x0_eq:
-    "v.cp_eval as' fv (p.h ^ idx' * shift) = ls ! 0 ! idx'"
-  proof -
-    have value_eq:
-      "v.cp_eval as' fv (p.h ^ idx' * shift) =
-        poly (p.cp as p.f_powers) (p.h ^ idx' * shift)"
-      by (rule honest_query_prefix_initial_fri_value[
-          OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-            final_send random_idx idx_def query_decommit fri_decommit
-            prover_state_eq replay prefix_out])
-    have ls0_value:
-      "ls ! 0 ! idx' =
-      poly (p.cp as p.f_powers) (p.h ^ idx' * shift)"
-      using cp_eval_index_value[of as "to_nat idx"] idx_def ls0 by simp
-    show ?thesis
-      using value_eq ls0_value by simp
-  qed
-  have len0_eq: "clength * scale = length (ls ! 0)"
-    using ls0 cp_eval_length by simp
-	  have init_domain: "2 ^ N = clength * scale"
-	    using init_len cp_eval_length by simp
-  have fri_shape:
-    "fri_commit_outcome nrounds cp' p.eval_domain (p.cp_eval as) cp_merkle
-      ps ds ls ms s5 s6"
-    by (rule fri_commit_outcomeI[OF fri])
-  have tr_t:
-    "PTranscript t = fri_decommitment_transcript idx' (butlast (zip ls ms))"
-    by (rule honest_query_prefix_leaves_fri_decommitment_transcript[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-          final_send random_idx idx_def query_decommit fri_decommit
-          prover_state_eq replay prefix_out])
-  have replay_t: "replay_state \<le> t"
-    using honest_root_alpha_degree_fri_final_query_from_prover_outcome[
-      OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-        final_send random_idx idx_def query_decommit fri_decommit
-        prover_state_eq replay prefix_out]
-    by blast
-  have s6_prover: "s6 \<le> prover_state"
-    by (rule prover_after_fri_hash_extends[
-        OF final_send random_idx query_decommit fri_decommit prover_state_eq])
-  have s6_replay: "s6 \<le> replay_state"
-    using s6_prover replay
-    unfolding verifier_replay_state_def less_eq_hash_ext_def less_eq_fmap_def
-    by simp
-  have s6_t: "s6 \<le> t"
-    using s6_replay replay_t by (meson p.hash_ext_trans)
-  have tr_t_empty:
-    "PTranscript t = fri_decommitment_transcript idx' (butlast (zip ls ms)) @ []"
-    using tr_t by simp
-  show ?thesis
-    unfolding fl_eq
-    by (rule honest_fri_decommitments_mfold_no_failure[
-        OF fri_shape len_ps len_ds len_ls len_ms layers created init_len init_domain n_le_N
-          len_roots len_challenges roots_aligned successors idx_bound x0_eq
-          len0_eq tr_t_empty s6_t])
-qed
-
-lemma honest_query_prefix_fri_mfold_outcome:
-  assumes htv: "honest_trace_valid"
-    and create_f:
-      "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and cp'_def: "cp' = p.cp as p.f_powers"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and len_ps: "length ps = Suc nrounds"
-    and len_ds: "length ds = Suc nrounds"
-    and len_ls: "length ls = Suc nrounds"
-    and len_ms: "length ms = Suc nrounds"
-    and layers:
-      "\<And>i. i < length ps \<Longrightarrow> i < length ds \<Longrightarrow> i < length ls \<Longrightarrow>
-        ls ! i = map (poly (ps ! i)) (ds ! i)"
-    and created:
-      "\<And>i. i < length ls \<Longrightarrow> i < length ms \<Longrightarrow>
-        p.created_tree (ls ! i) (ms ! i) s6"
-    and init_len: "length (p.cp_eval as) = 2 ^ N"
-    and n_le_N: "nrounds \<le> N"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and idx_def: "idx' = p.index (to_nat idx)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-    and replay: "replay_state = verifier_replay_state prover_state"
-    and prefix_out:
-      "Some ((fr, as', dg, fl, final, idxv, fv), t) \<in>
-        set_dist (execute
-          (do {
-            fr \<leftarrow> p.read;
-            as' \<leftarrow> mmap (replicate (length spec)
-              (do {
-                a0 \<leftarrow> p.receive_alpha_challenge;
-                let a0' = a0;
-                a1 \<leftarrow> p.read;
-                let a1' = a1;
-                assert (a0' = a1');
-                return a1'
-              }));
-            dg \<leftarrow> p.read;
-            assert (to_nat dg \<le> p.maxDegree);
-            fl \<leftarrow> ntimes v.receive_fri_commits nrounds;
-            final \<leftarrow> p.read;
-            idxv \<leftarrow> p.receive_query_index_challenge;
-            let idxv' = p.index (to_nat idxv);
-            fv \<leftarrow> mmap (v.check_decommit_on_query fr idxv');
-            return (fr, as', dg, fl, final, idxv, fv)
-          }) replay_state)"
-    and fl_eq: "fl = zip challenges roots"
-    and len_roots: "length roots = nrounds"
-    and len_challenges: "length challenges = nrounds"
-    and roots_aligned: "\<And>j. j < nrounds \<Longrightarrow> roots ! j = value (ms ! j)"
-    and successors:
-      "\<And>j. j < nrounds \<Longrightarrow>
-        p.next_fri_layer (ps ! j) (ds ! j) (challenges ! j) =
-          (ps ! Suc j, ds ! Suc j, ls ! Suc j)"
-    and outcome:
-      "Some ((i, x, len, pw), u) \<in>
-        set_dist (execute
-          (mfold
-            (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-            (v.receive_query_commits fl)) t)"
-  shows
-    "i = idx' mod length (ls ! nrounds) \<and>
-     x = ls ! nrounds ! i \<and>
-     len = length (ls ! nrounds) \<and>
-     pw = 2 ^ nrounds \<and>
-     PTranscript u =
-       fri_decommitment_transcript i (drop nrounds (butlast (zip ls ms))) \<and>
-     s6 \<le> u"
-proof -
-  have ls0: "ls ! 0 = p.cp_eval as"
-    using fri_commit_initial_heads(3)[OF fri] .
-  have idx_bound: "idx' < length (ls ! 0)"
-    using idx_def index_less_domain cp_eval_length ls0 by simp
-  have x0_eq:
-    "v.cp_eval as' fv (p.h ^ idx' * shift) = ls ! 0 ! idx'"
-  proof -
-    have value_eq:
-      "v.cp_eval as' fv (p.h ^ idx' * shift) =
-        poly (p.cp as p.f_powers) (p.h ^ idx' * shift)"
-      by (rule honest_query_prefix_initial_fri_value[
-          OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-            final_send random_idx idx_def query_decommit fri_decommit
-            prover_state_eq replay prefix_out])
-    have ls0_value:
-      "ls ! 0 ! idx' =
-      poly (p.cp as p.f_powers) (p.h ^ idx' * shift)"
-      using cp_eval_index_value[of as "to_nat idx"] idx_def ls0 by simp
-    show ?thesis
-      using value_eq ls0_value by simp
-  qed
-  have len0_eq: "clength * scale = length (ls ! 0)"
-    using ls0 cp_eval_length by simp
-  have init_domain: "2 ^ N = clength * scale"
-    using init_len cp_eval_length by simp
-  have fri_shape:
-    "fri_commit_outcome nrounds cp' p.eval_domain (p.cp_eval as) cp_merkle
-      ps ds ls ms s5 s6"
-    by (rule fri_commit_outcomeI[OF fri])
-  have tr_t:
-    "PTranscript t = fri_decommitment_transcript idx' (butlast (zip ls ms))"
-    by (rule honest_query_prefix_leaves_fri_decommitment_transcript[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-          final_send random_idx idx_def query_decommit fri_decommit
-          prover_state_eq replay prefix_out])
-  have replay_t: "replay_state \<le> t"
-    using honest_root_alpha_degree_fri_final_query_from_prover_outcome[
-      OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-        final_send random_idx idx_def query_decommit fri_decommit
-        prover_state_eq replay prefix_out]
-    by blast
-  have s6_prover: "s6 \<le> prover_state"
-    by (rule prover_after_fri_hash_extends[
-        OF final_send random_idx query_decommit fri_decommit prover_state_eq])
-  have s6_replay: "s6 \<le> replay_state"
-    using s6_prover replay
-    unfolding verifier_replay_state_def less_eq_hash_ext_def less_eq_fmap_def
-    by simp
-  have s6_t: "s6 \<le> t"
-    using s6_replay replay_t by (meson p.hash_ext_trans)
-  have outcome_zip:
-    "Some ((i, x, len, pw), u) \<in>
-      set_dist (execute
-        (mfold
-          (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-          (v.receive_query_commits (zip challenges roots))) t)"
-    using outcome fl_eq by simp
-  have tr_t_empty:
-    "PTranscript t = fri_decommitment_transcript idx' (butlast (zip ls ms)) @ []"
-    using tr_t by simp
-  have res:
-    "i = idx' mod length (ls ! nrounds) \<and>
-     x = ls ! nrounds ! i \<and>
-     len = length (ls ! nrounds) \<and>
-	     pw = 2 ^ nrounds \<and>
-	     PTranscript u =
-	       fri_decommitment_transcript i (drop nrounds (butlast (zip ls ms))) @ [] \<and>
-	     PState u =
-	       foldl concat (PState t)
-	         (fri_decommitment_transcript idx' (butlast (zip ls ms))) \<and>
-	     s6 \<le> u"
-    by (rule honest_fri_decommitments_mfold_outcome[
-        OF fri_shape len_ps len_ds len_ls len_ms layers created init_len init_domain n_le_N
-          len_roots len_challenges roots_aligned successors idx_bound x0_eq
-          len0_eq tr_t_empty s6_t outcome_zip])
-  show ?thesis
-    using res by simp
-qed
-
-lemma honest_query_prefix_final_assert_no_failure:
-  assumes htv: "honest_trace_valid"
-    and create_f:
-      "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and cp'_def: "cp' = p.cp as p.f_powers"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and nrounds_def: "nrounds = ceil_log (degree cp' + 1)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and len_ps: "length ps = Suc nrounds"
-    and len_ds: "length ds = Suc nrounds"
-    and len_ls: "length ls = Suc nrounds"
-    and len_ms: "length ms = Suc nrounds"
-    and layers:
-      "\<And>i. i < length ps \<Longrightarrow> i < length ds \<Longrightarrow> i < length ls \<Longrightarrow>
-        ls ! i = map (poly (ps ! i)) (ds ! i)"
-    and created:
-      "\<And>i. i < length ls \<Longrightarrow> i < length ms \<Longrightarrow>
-        p.created_tree (ls ! i) (ms ! i) s6"
-    and init_len: "length (p.cp_eval as) = 2 ^ N"
-    and n_le_N: "nrounds \<le> N"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and idx_def: "idx' = p.index (to_nat idx)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-    and replay: "replay_state = verifier_replay_state prover_state"
-    and prefix_out:
-      "Some ((fr, as', dg, fl, final, idxv, fv), t) \<in>
-        set_dist (execute
-          (do {
-            fr \<leftarrow> p.read;
-            as' \<leftarrow> mmap (replicate (length spec)
-              (do {
-                a0 \<leftarrow> p.receive_alpha_challenge;
-                let a0' = a0;
-                a1 \<leftarrow> p.read;
-                let a1' = a1;
-                assert (a0' = a1');
-                return a1'
-              }));
-            dg \<leftarrow> p.read;
-            assert (to_nat dg \<le> p.maxDegree);
-            fl \<leftarrow> ntimes v.receive_fri_commits nrounds;
-            final \<leftarrow> p.read;
-            idxv \<leftarrow> p.receive_query_index_challenge;
-            let idxv' = p.index (to_nat idxv);
-            fv \<leftarrow> mmap (v.check_decommit_on_query fr idxv');
-            return (fr, as', dg, fl, final, idxv, fv)
-          }) replay_state)"
-    and fl_eq: "fl = zip challenges roots"
-    and len_roots: "length roots = nrounds"
-    and len_challenges: "length challenges = nrounds"
-    and roots_aligned: "\<And>j. j < nrounds \<Longrightarrow> roots ! j = value (ms ! j)"
-    and successors:
-      "\<And>j. j < nrounds \<Longrightarrow>
-        p.next_fri_layer (ps ! j) (ds ! j) (challenges ! j) =
-          (ps ! Suc j, ds ! Suc j, ls ! Suc j)"
-    and fold_out:
-      "Some ((i, x, len, pw), u) \<in>
-        set_dist (execute
-          (mfold
-            (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-            (v.receive_query_commits fl)) t)"
-  shows "None \<notin> dom (dist (execute (assert (x = final)) u))"
-proof -
-  have fold_res:
-    "i = idx' mod length (ls ! nrounds) \<and>
-     x = ls ! nrounds ! i \<and>
-     len = length (ls ! nrounds) \<and>
-     pw = 2 ^ nrounds \<and>
-     PTranscript u =
-       fri_decommitment_transcript i (drop nrounds (butlast (zip ls ms))) \<and>
-     s6 \<le> u"
-    by (rule honest_query_prefix_fri_mfold_outcome[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-          len_ps len_ds len_ls len_ms layers created init_len n_le_N
-          final_send random_idx idx_def query_decommit fri_decommit prover_state_eq
-          replay prefix_out fl_eq len_roots len_challenges roots_aligned successors
-          fold_out])
-  have prefix_res:
-    "final = hd (last ls)"
-    using honest_root_alpha_degree_fri_final_query_from_prover_outcome[
-      OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-        final_send random_idx idx_def query_decommit fri_decommit prover_state_eq
-        replay prefix_out]
-    by blast
-  have i_bound: "i < length (ls ! nrounds)"
-  proof -
-    have len_pos: "0 < length (ls ! nrounds)"
-      using fri_commit_initial_layer_length_power[OF fri layers init_len n_le_N, of nrounds]
-      by simp
-    then show ?thesis
-      using fold_res by simp
-  qed
-  have final_layer:
-    "ls ! nrounds ! i = hd (last ls)"
-    by (rule honest_fri_final_layer_equals_sent[
-        OF fri len_ps len_ds len_ls layers init_len n_le_N nrounds_def
-          successors i_bound])
-  have "x = final"
-    using fold_res prefix_res final_layer by simp
-  then show ?thesis
-    by (simp add: assert_def)
-qed
-
-lemma honest_query_prefix_fri_mfold_final_no_failure:
-  assumes htv: "honest_trace_valid"
-    and create_f:
-      "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and cp'_def: "cp' = p.cp as p.f_powers"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and nrounds_def: "nrounds = ceil_log (degree cp' + 1)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and len_ps: "length ps = Suc nrounds"
-    and len_ds: "length ds = Suc nrounds"
-    and len_ls: "length ls = Suc nrounds"
-    and len_ms: "length ms = Suc nrounds"
-    and layers:
-      "\<And>i. i < length ps \<Longrightarrow> i < length ds \<Longrightarrow> i < length ls \<Longrightarrow>
-        ls ! i = map (poly (ps ! i)) (ds ! i)"
-    and created:
-      "\<And>i. i < length ls \<Longrightarrow> i < length ms \<Longrightarrow>
-        p.created_tree (ls ! i) (ms ! i) s6"
-    and init_len: "length (p.cp_eval as) = 2 ^ N"
-    and n_le_N: "nrounds \<le> N"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and idx_def: "idx' = p.index (to_nat idx)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-    and replay: "replay_state = verifier_replay_state prover_state"
-    and prefix_out:
-      "Some ((fr, as', dg, fl, final, idxv, fv), t) \<in>
-        set_dist (execute
-          (do {
-            fr \<leftarrow> p.read;
-            as' \<leftarrow> mmap (replicate (length spec)
-              (do {
-                a0 \<leftarrow> p.receive_alpha_challenge;
-                let a0' = a0;
-                a1 \<leftarrow> p.read;
-                let a1' = a1;
-                assert (a0' = a1');
-                return a1'
-              }));
-            dg \<leftarrow> p.read;
-            assert (to_nat dg \<le> p.maxDegree);
-            fl \<leftarrow> ntimes v.receive_fri_commits nrounds;
-            final \<leftarrow> p.read;
-            idxv \<leftarrow> p.receive_query_index_challenge;
-            let idxv' = p.index (to_nat idxv);
-            fv \<leftarrow> mmap (v.check_decommit_on_query fr idxv');
-            return (fr, as', dg, fl, final, idxv, fv)
-          }) replay_state)"
-    and fl_eq: "fl = zip challenges roots"
-    and len_roots: "length roots = nrounds"
-    and len_challenges: "length challenges = nrounds"
-    and roots_aligned: "\<And>j. j < nrounds \<Longrightarrow> roots ! j = value (ms ! j)"
-    and successors:
-      "\<And>j. j < nrounds \<Longrightarrow>
-        p.next_fri_layer (ps ! j) (ds ! j) (challenges ! j) =
-          (ps ! Suc j, ds ! Suc j, ls ! Suc j)"
-  shows
-    "None \<notin> dom (dist (execute
-      (do {
-        (i, x, len, pw) \<leftarrow>
-          mfold
-            (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-            (v.receive_query_commits fl);
-        assert (x = final)
-      }) t))"
-proof (rule no_failure_bindI)
-  show "None \<notin> dom (dist (execute
-    (mfold
-      (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-      (v.receive_query_commits fl)) t))"
-    by (rule honest_query_prefix_fri_mfold_no_failure[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp fri
-          len_ps len_ds len_ls len_ms layers created init_len n_le_N
-          final_send random_idx idx_def query_decommit fri_decommit prover_state_eq
-          replay prefix_out fl_eq len_roots len_challenges roots_aligned successors])
-next
-  fix fold_result u
-  assume fold_out:
-    "Some (fold_result, u) \<in>
-      set_dist (execute
-        (mfold
-          (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-          (v.receive_query_commits fl)) t)"
-  obtain i x len pw where fold_result_eq: "fold_result = (i, x, len, pw)"
-    by (cases fold_result)
-  have fold_out':
-    "Some ((i, x, len, pw), u) \<in>
-      set_dist (execute
-        (mfold
-          (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-          (v.receive_query_commits fl)) t)"
-    using fold_out unfolding fold_result_eq .
-  have assert_nf: "None \<notin> dom (dist (execute (assert (x = final)) u))"
-    by (rule honest_query_prefix_final_assert_no_failure[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp nrounds_def
-          fri len_ps len_ds len_ls len_ms layers created init_len n_le_N
-          final_send random_idx idx_def query_decommit fri_decommit prover_state_eq
-          replay prefix_out fl_eq len_roots len_challenges roots_aligned successors
-          fold_out'])
-  show "None \<notin> dom (dist (execute
-    ((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u))"
-    using assert_nf unfolding fold_result_eq case_prod_unfold by simp
-qed
-
-lemma honest_query_prefix_fri_mfold_final_dynamic_no_failure:
-  assumes htv: "honest_trace_valid"
-    and create_f:
-      "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and cp'_def: "cp' = p.cp as p.f_powers"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and nrounds_def: "nrounds = ceil_log (degree cp' + 1)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and len_ps: "length ps = Suc nrounds"
-    and len_ds: "length ds = Suc nrounds"
-    and len_ls: "length ls = Suc nrounds"
-    and len_ms: "length ms = Suc nrounds"
-    and layers:
-      "\<And>i. i < length ps \<Longrightarrow> i < length ds \<Longrightarrow> i < length ls \<Longrightarrow>
-        ls ! i = map (poly (ps ! i)) (ds ! i)"
-    and created:
-      "\<And>i. i < length ls \<Longrightarrow> i < length ms \<Longrightarrow>
-        p.created_tree (ls ! i) (ms ! i) s6"
-    and init_len: "length (p.cp_eval as) = 2 ^ N"
-    and n_le_N: "nrounds \<le> N"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and idx_def: "idx' = p.index (to_nat idx)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-    and replay: "replay_state = verifier_replay_state prover_state"
-    and prefix_out:
-      "Some ((fr, as', dg, fl, final, idxv, fv), t) \<in>
-        set_dist (execute
-          (do {
-            fr \<leftarrow> p.read;
-            as' \<leftarrow> mmap (replicate (length spec)
-              (do {
-                a0 \<leftarrow> p.receive_alpha_challenge;
-                let a0' = a0;
-                a1 \<leftarrow> p.read;
-                let a1' = a1;
-                assert (a0' = a1');
-                return a1'
-              }));
-            dg \<leftarrow> p.read;
-            assert (to_nat dg \<le> p.maxDegree);
-            fl \<leftarrow> ntimes v.receive_fri_commits (ceil_log (to_nat dg + 1));
-            final \<leftarrow> p.read;
-            idxv \<leftarrow> p.receive_query_index_challenge;
-            let idxv' = p.index (to_nat idxv);
-            fv \<leftarrow> mmap (v.check_decommit_on_query fr idxv');
-            return (fr, as', dg, fl, final, idxv, fv)
-          }) replay_state)"
-    and fl_eq: "fl = zip challenges roots"
-    and len_roots: "length roots = nrounds"
-    and len_challenges: "length challenges = nrounds"
-    and roots_aligned: "\<And>j. j < nrounds \<Longrightarrow> roots ! j = value (ms ! j)"
-    and successors:
-      "\<And>j. j < nrounds \<Longrightarrow>
-        p.next_fri_layer (ps ! j) (ds ! j) (challenges ! j) =
-          (ps ! Suc j, ds ! Suc j, ls ! Suc j)"
-  shows
-    "None \<notin> dom (dist (execute
-      (do {
-        (i, x, len, pw) \<leftarrow>
-          mfold
-            (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
-            (v.receive_query_commits fl);
-        assert (x = final)
-      }) t))"
-proof -
-  have prefix_fixed:
-    "Some ((fr, as', dg, fl, final, idxv, fv), t) \<in>
-      set_dist (execute
-        (do {
-          fr \<leftarrow> p.read;
-          as' \<leftarrow> mmap (replicate (length spec)
-            (do {
-              a0 \<leftarrow> p.receive_alpha_challenge;
-              let a0' = a0;
-              a1 \<leftarrow> p.read;
-              let a1' = a1;
-              assert (a0' = a1');
-              return a1'
-            }));
-          dg \<leftarrow> p.read;
-          assert (to_nat dg \<le> p.maxDegree);
-          fl \<leftarrow> ntimes v.receive_fri_commits nrounds;
-          final \<leftarrow> p.read;
-          idxv \<leftarrow> p.receive_query_index_challenge;
-          let idxv' = p.index (to_nat idxv);
-          fv \<leftarrow> mmap (v.check_decommit_on_query fr idxv');
-          return (fr, as', dg, fl, final, idxv, fv)
-        }) replay_state)"
-    by (rule honest_root_alpha_degree_fri_final_query_dynamic_outcome_to_fixed[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp nrounds_def
-          fri final_send random_idx idx_def query_decommit fri_decommit prover_state_eq
-          replay prefix_out])
-  show ?thesis
-    by (rule honest_query_prefix_fri_mfold_final_no_failure[
-        OF htv create_f send_f alphas cp'_def send_degree create_cp nrounds_def
-          fri len_ps len_ds len_ls len_ms layers created init_len n_le_N
-          final_send random_idx idx_def query_decommit fri_decommit prover_state_eq
-          replay prefix_fixed fl_eq len_roots len_challenges roots_aligned successors])
-qed
-
 lemma honest_verifier_query_round_no_failure_from_state:
   assumes htv: "honest_trace_valid"
     and create_f:
       "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
+        set_pmf ((p.create p.f_eval) init_state)"
     and trace_fri:
       "Some ((f_ps, f_ds, f_ls, f_ms), s_trace_fri) \<in>
-        set_dist (execute
-          (p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
+        set_pmf ((p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
             [f_merkle]) s2)"
     and f_len_ps: "length f_ps = Suc f_nrounds"
     and f_len_ds: "length f_ds = Suc f_nrounds"
@@ -1672,8 +945,7 @@ lemma honest_verifier_query_round_no_failure_from_state:
           (f_ps ! Suc j, f_ds ! Suc j, f_ls ! Suc j)"
     and fri:
       "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.composition_fri_commit nrounds [cp'] [p.eval_domain]
+        set_pmf ((p.composition_fri_commit nrounds [cp'] [p.eval_domain]
             [p.cp_eval as] [cp_merkle]) s5)"
     and len_ps: "length ps = Suc nrounds"
     and len_ds: "length ds = Suc nrounds"
@@ -1710,7 +982,7 @@ lemma honest_verifier_query_round_no_failure_from_state:
         fri_decommitment_transcript idx' (butlast (zip f_ls f_ms)) @
         fri_decommitment_transcript idx' (butlast (zip ls ms)) @ rest"
   shows
-    "None \<notin> dom (dist (execute (verifier_query_round fr f_fl f_final as' fl final) s))"
+    "None \<notin> set_pmf (((verifier_query_round fr f_fl f_final as' fl final) s))"
 proof -
   have ls0: "ls ! 0 = p.cp_eval as"
     using composition_fri_commit_initial_heads(3)[OF fri] .
@@ -1746,12 +1018,12 @@ proof -
   show ?thesis
     unfolding full_eq
   proof (rule no_failure_bindI)
-    show "None \<notin> dom (dist (execute p.receive_query_index_challenge s))"
+    show "None \<notin> set_pmf ((p.receive_query_index_challenge s))"
       by (rule p.receive_query_index_challenge_no_failure)
   next
     fix idxv s_idx
     assume rand:
-      "Some (idxv, s_idx) \<in> set_dist (execute p.receive_query_index_challenge s)"
+      "Some (idxv, s_idx) \<in> set_pmf (p.receive_query_index_challenge s)"
     have rand_res:
       "idxv = idx \<and>
        PState s_idx = PState s \<and>
@@ -1769,12 +1041,10 @@ proof -
 	        fri_decommitment_transcript idx' (butlast (zip ls ms)) @ rest"
 	      using transcript rand_res idxv_def by simp
     have query_nf:
-      "None \<notin> dom (dist (execute
-        (mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx))"
+      "None \<notin> set_pmf (((mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx))"
       by (rule honest_query_decommitment_replay_no_failure[
           OF create_f s1_idx fr_eq tr_query])
-    show "None \<notin> dom (dist (execute
-      ((let idxv' = p.index (to_nat idxv)
+    show "None \<notin> set_pmf ((((let idxv' = p.index (to_nat idxv)
         in mmap (v.check_decommit_on_query fr idxv') \<bind>
           (\<lambda>fv.
             mfold
@@ -1787,12 +1057,11 @@ proof -
               (v.receive_query_commits fl) \<bind>
             (\<lambda>(i, x, len, pw). assert (x = final))))))) s_idx))"
       unfolding Let_def
-    proof (rule no_failure_bindI[OF query_nf])
+    proof (rule no_failure_bindI, rule query_nf)
       fix fv t
       assume query_out:
         "Some (fv, t) \<in>
-          set_dist (execute
-            (mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx)"
+          set_pmf ((mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx)"
       have paths:
         "\<And>i. i \<in> set (p.powers_scaled (p.index (to_nat idxv))) \<Longrightarrow>
           length (get_authentication_path (length p.f_eval) i f_merkle) =
@@ -1800,8 +1069,7 @@ proof -
         using query_authentication_path_length[OF create_f] by blast
       have query_out_replay:
         "Some (fv, t) \<in>
-          set_dist (execute
-	            (mmap (v.check_decommit_on_query fr (p.index (to_nat idxv))))
+          set_pmf ((mmap (v.check_decommit_on_query fr (p.index (to_nat idxv))))
 	            (s_idx\<lparr>PTranscript :=
 	              query_decommitment_transcript (p.index (to_nat idxv)) f_merkle @
 	              fri_decommitment_transcript idx' (butlast (zip f_ls f_ms)) @
@@ -1870,8 +1138,7 @@ proof -
 	          using raw idxv_def f_ls0 by simp
 	      qed
 	      have f_fold_nf:
-	        "None \<notin> dom (dist (execute
-	          (mfold (idx', hd fv, clength * scale, 1)
+	        "None \<notin> set_pmf (((mfold (idx', hd fv, clength * scale, 1)
 	            (v.receive_query_commits f_fl)) t))"
 	        unfolding f_fl_eq
 	        by (rule honest_fri_decommitments_mfold_no_failure[
@@ -1879,8 +1146,7 @@ proof -
 	              f_init_len f_init_domain f_n_le_N f_len_roots f_len_challenges
 	              f_roots_aligned f_successors f_idx_bound f_x0_eq f_len0_eq
 	              f_tr_t s_trace_fri_t])
-	      show "None \<notin> dom (dist (execute
-	        (mfold
+	      show "None \<notin> set_pmf (((mfold
 	          (p.index (to_nat idxv), hd fv, clength * scale, 1)
 	          (v.receive_query_commits f_fl) \<bind>
 	        (\<lambda>(f_i, f_x, f_len, f_pw).
@@ -1891,26 +1157,23 @@ proof -
 	            (v.receive_query_commits fl) \<bind>
 	           (\<lambda>(i, x, len, pw). assert (x = final))))) t))"
 	        unfolding idxv_def
-	      proof (rule no_failure_bindI[OF f_fold_nf])
+	      proof (rule no_failure_bindI, rule f_fold_nf)
 	        fix f_fold_result t_trace
 	        assume f_fold_out:
 	          "Some (f_fold_result, t_trace) \<in>
-	            set_dist (execute
-	              (mfold (idx', hd fv, clength * scale, 1)
+	            set_pmf ((mfold (idx', hd fv, clength * scale, 1)
 	                (v.receive_query_commits f_fl)) t)"
 	        obtain f_i f_x f_len f_pw where f_fold_eq:
 	          "f_fold_result = (f_i, f_x, f_len, f_pw)"
 	          by (cases f_fold_result)
 	        have f_fold_out':
 	          "Some ((f_i, f_x, f_len, f_pw), t_trace) \<in>
-	            set_dist (execute
-	              (mfold (idx', hd fv, clength * scale, 1)
+	            set_pmf ((mfold (idx', hd fv, clength * scale, 1)
 	                (v.receive_query_commits f_fl)) t)"
 	          using f_fold_out unfolding f_fold_eq .
 	        have f_fold_out_zip:
 	          "Some ((f_i, f_x, f_len, f_pw), t_trace) \<in>
-	            set_dist (execute
-	              (mfold (idx', hd fv, clength * scale, 1)
+	            set_pmf ((mfold (idx', hd fv, clength * scale, 1)
 	                (v.receive_query_commits (zip f_challenges f_roots))) t)"
 	          using f_fold_out' f_fl_eq by simp
 	        have f_fold_res:
@@ -1950,21 +1213,20 @@ proof -
 	        have f_x_final: "f_x = f_final"
 	          using f_fold_res f_final_layer f_final_eq by simp
         have after_trace_nf:
-          "None \<notin> dom (dist (execute
-            (assert (f_x = f_final) \<bind>
+          "None \<notin> set_pmf (((assert (f_x = f_final) \<bind>
               (\<lambda>_. mfold
                 (idx',
                   v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
                 (v.receive_query_commits fl) \<bind>
                (\<lambda>(i, x, len, pw). assert (x = final)))) t_trace))"
         proof (rule no_failure_bindI)
-          show "None \<notin> dom (dist (execute (assert (f_x = f_final)) t_trace))"
+          show "None \<notin> set_pmf (((assert (f_x = f_final)) t_trace))"
             using f_x_final by (simp add: assert_def)
 	        next
 	          fix unit_after_assert t_after_assert
 	          assume assert_out:
 	            "Some (unit_after_assert, t_after_assert) \<in>
-	              set_dist (execute (assert (f_x = f_final)) t_trace)"
+	              set_pmf ((assert (f_x = f_final)) t_trace)"
 	          have t_after_assert_eq: "t_after_assert = t_trace"
 	            using assert_out f_x_final by (simp add: assert_def)
 	          have f_bl_len: "length (butlast (zip f_ls f_ms)) = f_nrounds"
@@ -2000,8 +1262,7 @@ proof -
 	              using raw idxv_def by simp
 	          qed
 	          have fold_nf:
-	            "None \<notin> dom (dist (execute
-	              (mfold
+	            "None \<notin> set_pmf (((mfold
 	                (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
 	                (v.receive_query_commits fl)) t_after_assert))"
 	            unfolding t_after_assert_eq fl_eq
@@ -2009,32 +1270,28 @@ proof -
 	                OF fri_shape len_ps len_ds len_ls len_ms layers created init_len init_domain
 	                  n_le_N len_roots len_challenges roots_aligned successors idx_bound
 	                  x0_eq len0_eq tr_t_trace s6_t_trace])
-	          show "None \<notin> dom (dist (execute
-	            (mfold
+	          show "None \<notin> set_pmf (((mfold
 	              (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
 	              (v.receive_query_commits fl) \<bind>
 	             (\<lambda>(i, x, len, pw). assert (x = final))) t_after_assert))"
-	          proof (rule no_failure_bindI[OF fold_nf])
+	          proof (rule no_failure_bindI, rule fold_nf)
 	            fix fold_result u
 	            assume fold_out:
 	              "Some (fold_result, u) \<in>
-	                set_dist (execute
-	                  (mfold
+	                set_pmf ((mfold
 	                    (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
 	                    (v.receive_query_commits fl)) t_after_assert)"
 	            obtain i x len pw where fold_eq: "fold_result = (i, x, len, pw)"
 	              by (cases fold_result)
 	            have fold_out':
 	              "Some ((i, x, len, pw), u) \<in>
-	                set_dist (execute
-	                  (mfold
+	                set_pmf ((mfold
 	                    (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
 	                    (v.receive_query_commits fl)) t_after_assert)"
 	              using fold_out unfolding fold_eq .
 	            have fold_out_zip:
 	              "Some ((i, x, len, pw), u) \<in>
-	                set_dist (execute
-	                  (mfold
+	                set_pmf ((mfold
 	                    (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
 	                    (v.receive_query_commits (zip challenges roots))) t_after_assert)"
 	              using fold_out' fl_eq by simp
@@ -2069,13 +1326,11 @@ proof -
 	                    successors i_bound])
 	            have x_final: "x = final"
 	              using fold_res final_layer final_eq by simp
-	            show "None \<notin> dom (dist (execute
-	              ((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u))"
+	            show "None \<notin> set_pmf ((((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u))"
 	              unfolding fold_eq using x_final by (simp add: assert_def)
 	          qed
 	        qed
-	        show "None \<notin> dom (dist (execute
-	          ((case f_fold_result of (f_i, f_x, f_len, f_pw) \<Rightarrow>
+	        show "None \<notin> set_pmf ((((case f_fold_result of (f_i, f_x, f_len, f_pw) \<Rightarrow>
 	              assert (f_x = f_final) \<bind>
 	              (\<lambda>_. mfold
 	                (idx',
@@ -2092,11 +1347,10 @@ lemma honest_verifier_query_round_outcome_from_state:
   assumes htv: "honest_trace_valid"
     and create_f:
       "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
+        set_pmf ((p.create p.f_eval) init_state)"
     and trace_fri:
       "Some ((f_ps, f_ds, f_ls, f_ms), s_trace_fri) \<in>
-        set_dist (execute
-          (p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
+        set_pmf ((p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
             [f_merkle]) s2)"
     and f_len_ps: "length f_ps = Suc f_nrounds"
     and f_len_ds: "length f_ds = Suc f_nrounds"
@@ -2122,8 +1376,7 @@ lemma honest_verifier_query_round_outcome_from_state:
           (f_ps ! Suc j, f_ds ! Suc j, f_ls ! Suc j)"
     and fri:
       "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.composition_fri_commit nrounds [cp'] [p.eval_domain]
+        set_pmf ((p.composition_fri_commit nrounds [cp'] [p.eval_domain]
             [p.cp_eval as] [cp_merkle]) s5)"
     and len_ps: "length ps = Suc nrounds"
     and len_ds: "length ds = Suc nrounds"
@@ -2160,7 +1413,7 @@ lemma honest_verifier_query_round_outcome_from_state:
         fri_decommitment_transcript idx' (butlast (zip f_ls f_ms)) @
         fri_decommitment_transcript idx' (butlast (zip ls ms)) @ rest"
     and outcome:
-      "Some (res, t') \<in> set_dist (execute (verifier_query_round fr f_fl f_final as' fl final) s)"
+      "Some (res, t') \<in> set_pmf ((verifier_query_round fr f_fl f_final as' fl final) s)"
   shows
     "PState t' =
       foldl concat (PState s)
@@ -2211,36 +1464,31 @@ proof -
     unfolding verifier_query_round_def by (simp add: Let_def sm_bind_assoc split: prod.splits)
   from outcome obtain idxv s_idx fv t f_fold_result t_trace t_after_trace fold_result u where
     rand:
-      "Some (idxv, s_idx) \<in> set_dist (execute p.receive_query_index_challenge s)"
+      "Some (idxv, s_idx) \<in> set_pmf (p.receive_query_index_challenge s)"
     and query_out:
       "Some (fv, t) \<in>
-        set_dist (execute
-          (mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx)"
+        set_pmf ((mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx)"
     and f_fold_out:
       "Some (f_fold_result, t_trace) \<in>
-        set_dist (execute
-          (mfold
+        set_pmf ((mfold
             (p.index (to_nat idxv), hd fv, clength * scale, 1)
             (v.receive_query_commits f_fl)) t)"
     and f_assert_out:
       "Some ((), t_after_trace) \<in>
-        set_dist (execute
-          ((case f_fold_result of (f_i, f_x, f_len, f_pw) \<Rightarrow>
+        set_pmf (((case f_fold_result of (f_i, f_x, f_len, f_pw) \<Rightarrow>
               assert (f_x = f_final))) t_trace)"
     and fold_out:
       "Some (fold_result, u) \<in>
-        set_dist (execute
-          (mfold
+        set_pmf ((mfold
             (p.index (to_nat idxv),
               v.cp_eval as' fv (p.h ^ p.index (to_nat idxv) * shift),
               clength * scale, 1)
             (v.receive_query_commits fl)) t_after_trace)"
     and assert_out:
       "Some (res, t') \<in>
-        set_dist (execute
-          ((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u)"
+        set_pmf (((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u)"
     unfolding full_eq
-    by (auto simp: Let_def elim!: p.set_dist_bindE split: prod.splits)
+    by (auto simp: Let_def elim!: set_pmf_bindE split: prod.splits)
   have rand_res:
     "idxv = idx \<and>
      PState s_idx = PState s \<and>
@@ -2264,8 +1512,7 @@ proof -
     using query_authentication_path_length[OF create_f] by blast
   have query_out_replay:
     "Some (fv, t) \<in>
-      set_dist (execute
-        (mmap (v.check_decommit_on_query fr (p.index (to_nat idxv))))
+      set_pmf ((mmap (v.check_decommit_on_query fr (p.index (to_nat idxv))))
         (s_idx\<lparr>PTranscript :=
           query_decommitment_transcript (p.index (to_nat idxv)) f_merkle @
           fri_decommitment_transcript idx' (butlast (zip f_ls f_ms)) @
@@ -2326,14 +1573,12 @@ proof -
     by (cases f_fold_result)
   have f_fold_out':
     "Some ((f_i, f_x, f_len, f_pw), t_trace) \<in>
-      set_dist (execute
-        (mfold (idx', hd fv, clength * scale, 1)
+      set_pmf ((mfold (idx', hd fv, clength * scale, 1)
           (v.receive_query_commits f_fl)) t)"
     using f_fold_out unfolding f_fold_eq idxv_def by simp
   have f_fold_out_zip:
     "Some ((f_i, f_x, f_len, f_pw), t_trace) \<in>
-      set_dist (execute
-        (mfold (idx', hd fv, clength * scale, 1)
+      set_pmf ((mfold (idx', hd fv, clength * scale, 1)
           (v.receive_query_commits (zip f_challenges f_roots))) t)"
     using f_fold_out' f_fl_eq by simp
   have f_fold_res:
@@ -2416,15 +1661,13 @@ proof -
     by (cases fold_result)
   have fold_out':
     "Some ((i, x, len, pw), u) \<in>
-      set_dist (execute
-        (mfold
+      set_pmf ((mfold
           (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
           (v.receive_query_commits fl)) t_after_trace)"
     using fold_out unfolding fold_eq idxv_def by simp
   have fold_out_zip:
     "Some ((i, x, len, pw), u) \<in>
-      set_dist (execute
-          (mfold
+      set_pmf ((mfold
             (idx', v.cp_eval as' fv (p.h ^ idx' * shift), clength * scale, 1)
             (v.receive_query_commits (zip challenges roots))) t_after_trace)"
     using fold_out' fl_eq by simp
@@ -2494,7 +1737,7 @@ proof -
 
 lemma verifier_query_round_query_counter:
   assumes outcome:
-    "Some (res, t') \<in> set_dist (execute (verifier_query_round fr f_fl f_final as' fl final) s)"
+    "Some (res, t') \<in> set_pmf ((verifier_query_round fr f_fl f_final as' fl final) s)"
   shows "PQueryCounter t' = Suc (PQueryCounter s)"
 proof -
   have full_eq:
@@ -2514,36 +1757,31 @@ proof -
     unfolding verifier_query_round_def by (simp add: Let_def sm_bind_assoc split: prod.splits)
   from outcome obtain idxv s_idx fv t f_fold_result t_trace t_after_trace fold_result u where
     rand:
-      "Some (idxv, s_idx) \<in> set_dist (execute p.receive_query_index_challenge s)"
+      "Some (idxv, s_idx) \<in> set_pmf (p.receive_query_index_challenge s)"
     and query_out:
       "Some (fv, t) \<in>
-        set_dist (execute
-          (mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx)"
+        set_pmf ((mmap (v.check_decommit_on_query fr (p.index (to_nat idxv)))) s_idx)"
     and f_fold_out:
       "Some (f_fold_result, t_trace) \<in>
-        set_dist (execute
-          (mfold
+        set_pmf ((mfold
             (p.index (to_nat idxv), hd fv, clength * scale, 1)
             (v.receive_query_commits f_fl)) t)"
     and f_assert_out:
       "Some ((), t_after_trace) \<in>
-        set_dist (execute
-          ((case f_fold_result of (f_i, f_x, f_len, f_pw) \<Rightarrow>
+        set_pmf (((case f_fold_result of (f_i, f_x, f_len, f_pw) \<Rightarrow>
               assert (f_x = f_final))) t_trace)"
     and fold_out:
       "Some (fold_result, u) \<in>
-        set_dist (execute
-          (mfold
+        set_pmf ((mfold
             (p.index (to_nat idxv),
               v.cp_eval as' fv (p.h ^ p.index (to_nat idxv) * shift),
               clength * scale, 1)
             (v.receive_query_commits fl)) t_after_trace)"
     and assert_out:
       "Some (res, t') \<in>
-        set_dist (execute
-          ((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u)"
+        set_pmf (((case fold_result of (i, x, len, pw) \<Rightarrow> assert (x = final))) u)"
     unfolding full_eq
-    by (auto simp: Let_def elim!: p.set_dist_bindE split: prod.splits)
+    by (auto simp: Let_def elim!: set_pmf_bindE split: prod.splits)
   have q_idx: "PQueryCounter s_idx = Suc (PQueryCounter s)"
     using p.receive_query_index_challenge_counter_outcome[OF rand] by simp
   have q_query: "PQueryCounter t = PQueryCounter s_idx"
@@ -2558,7 +1796,7 @@ proof -
 	      by (cases f_fold_result)
 	    have assert':
 	      "Some ((), t_after_trace) \<in>
-	        set_dist (execute (assert (f_x = f_final)) t_trace)"
+	        set_pmf ((assert (f_x = f_final)) t_trace)"
 	      using f_assert_out unfolding f_fold_eq by simp
 	    show ?thesis
 	      using assert_outcomeD(2)[OF assert'] by simp
@@ -2570,7 +1808,7 @@ proof -
 	    obtain i x len pw where fold_eq: "fold_result = (i, x, len, pw)"
 	      by (cases fold_result)
 	    have assert':
-	      "Some ((), t') \<in> set_dist (execute (assert (x = final)) u)"
+	      "Some ((), t') \<in> set_pmf ((assert (x = final)) u)"
 	      using assert_out unfolding fold_eq by simp
 	    show ?thesis
 	      using assert_outcomeD(2)[OF assert'] by simp
@@ -2583,11 +1821,10 @@ lemma honest_verifier_query_tail_from_prover_tail_no_failure:
   assumes htv: "honest_trace_valid"
     and create_f:
       "Some (f_merkle, s1) \<in>
-        set_dist (execute (p.create p.f_eval) init_state)"
+        set_pmf ((p.create p.f_eval) init_state)"
     and trace_fri:
       "Some ((f_ps, f_ds, f_ls, f_ms), s_trace_fri) \<in>
-        set_dist (execute
-          (p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
+        set_pmf ((p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
             [f_merkle]) s2)"
     and f_len_ps: "length f_ps = Suc f_nrounds"
     and f_len_ds: "length f_ds = Suc f_nrounds"
@@ -2613,8 +1850,7 @@ lemma honest_verifier_query_tail_from_prover_tail_no_failure:
           (f_ps ! Suc j, f_ds ! Suc j, f_ls ! Suc j)"
     and fri:
       "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.composition_fri_commit nrounds [cp'] [p.eval_domain]
+        set_pmf ((p.composition_fri_commit nrounds [cp'] [p.eval_domain]
             [p.cp_eval as] [cp_merkle]) s5)"
     and len_ps: "length ps = Suc nrounds"
     and len_ds: "length ds = Suc nrounds"
@@ -2642,7 +1878,7 @@ lemma honest_verifier_query_tail_from_prover_tail_no_failure:
           (ps ! Suc j, ds ! Suc j, ls ! Suc j)"
     and tail:
       "Some (prover_result, prover_state) \<in>
-        set_dist (execute (ntimes (prover_query_round f_merkle f_ls f_ms ls ms) n) p_s)"
+        set_pmf ((ntimes (prover_query_round f_merkle f_ls f_ms ls ms) n) p_s)"
     and state_eq: "PState v_s = PState p_s"
     and transcript_v: "PTranscript v_s = rev ys"
     and transcript_p: "PTranscript prover_state = ys @ PTranscript p_s"
@@ -2652,7 +1888,7 @@ lemma honest_verifier_query_tail_from_prover_tail_no_failure:
 	    and fri_ext: "s6 \<le> v_s"
 	    and query_counter_eq: "PQueryCounter v_s = PQueryCounter p_s"
 	  shows
-	    "None \<notin> dom (dist (execute (ntimes (verifier_query_round fr f_fl f_final as' fl final) n) v_s))"
+	    "None \<notin> set_pmf (((ntimes (verifier_query_round fr f_fl f_final as' fl final) n) v_s))"
 	  using tail state_eq transcript_v transcript_p prover_ext query_ext trace_fri_ext fri_ext
 	    query_counter_eq
 	proof (induction n arbitrary: prover_result prover_state p_s v_s ys)
@@ -2664,10 +1900,10 @@ next
   from ntimes_Suc_outcomeE[OF Suc.prems(1)] obtain x xs p_next where
     step:
       "Some (x, p_next) \<in>
-        set_dist (execute (prover_query_round f_merkle f_ls f_ms ls ms) p_s)"
+        set_pmf ((prover_query_round f_merkle f_ls f_ms ls ms) p_s)"
     and tail_rest:
       "Some (xs, prover_state) \<in>
-        set_dist (execute (ntimes (prover_query_round f_merkle f_ls f_ms ls ms) n) p_next)"
+        set_pmf ((ntimes (prover_query_round f_merkle f_ls f_ms ls ms) n) p_next)"
     and prover_result_eq: "prover_result = x # xs"
     by blast
   from prover_query_round_lookup_state_transcript[OF step] obtain idx where
@@ -2711,7 +1947,7 @@ next
 	    "PTranscript v_s = ?query @ ?f_fri @ ?fri @ rev ys_tail"
 	    using Suc.prems(3) ys_eq by simp
 	  have step_nf:
-	    "None \<notin> dom (dist (execute (verifier_query_round fr f_fl f_final as' fl final) v_s))"
+	    "None \<notin> set_pmf (((verifier_query_round fr f_fl f_final as' fl final) v_s))"
 	    by (rule honest_verifier_query_round_no_failure_from_state[
 	        OF htv create_f trace_fri f_len_ps f_len_ds f_len_ls f_len_ms f_layers
 	          f_created f_init_len f_n_le_N f_nrounds_def f_fl_eq f_final_eq
@@ -2722,11 +1958,11 @@ next
 	          transcript_round])
   show ?case
     unfolding ntimes.simps
-  proof (rule no_failure_bindI[OF step_nf])
+  proof (rule no_failure_bindI, rule step_nf)
     fix v_res v_next
     assume v_step:
       "Some (v_res, v_next) \<in>
-        set_dist (execute (verifier_query_round fr f_fl f_final as' fl final) v_s)"
+        set_pmf ((verifier_query_round fr f_fl f_final as' fl final) v_s)"
 		    have v_state:
 		      "PState v_next =
 		        foldl concat (PState v_s) (?query @ ?f_fri @ ?fri)"
@@ -2773,15 +2009,13 @@ next
 	    have query_counter_next: "PQueryCounter v_next = PQueryCounter p_next"
 	      using q_p_next q_v_next Suc.prems(9) by simp
 	    have tail_nf:
-	      "None \<notin> dom
-	        (dist (execute (ntimes (verifier_query_round fr f_fl f_final as' fl final) n) v_next))"
+	      "None \<notin> set_pmf (((ntimes (verifier_query_round fr f_fl f_final as' fl final) n) v_next))"
 		      by (rule Suc.IH[
 		          OF tail_rest state_v_next v_transcript tr_tail prover_ext_next
 		            query_ext_next trace_fri_ext_next fri_ext_next query_counter_next])
-    show "None \<notin> dom (dist (execute
-      (ntimes (verifier_query_round fr f_fl f_final as' fl final) n \<bind>
+    show "None \<notin> set_pmf (((ntimes (verifier_query_round fr f_fl f_final as' fl final) n \<bind>
         (\<lambda>xs. return (v_res # xs))) v_next))"
-      by (rule no_failure_bind_returnI[OF tail_nf])
+      by (rule no_failure_bind_returnI, rule tail_nf)
   qed
 qed
 
@@ -2789,23 +2023,22 @@ lemma honest_verify_from_prover_no_failure:
   assumes htv: "honest_trace_valid"
     and prover:
       "Some (prover_result, prover_state) \<in>
-        set_dist (execute p.prover_monad init_state)"
+        set_pmf (p.prover_monad init_state)"
     and replay: "replay_state = verifier_replay_state prover_state"
-  shows "None \<notin> dom (dist (execute v.verify_monad replay_state))"
+  shows "None \<notin> set_pmf ((v.verify_monad replay_state))"
 proof (rule honest_prover_monad_outcome[OF prover])
   fix f_merkle s1 s2 f_nrounds f_ps f_ds f_ls f_ms s_trace_fri
       s_trace_final as s3 cp' s4 cp_merkle s5 nrounds ps ds ls ms s6 s_final
   assume create_f:
         "Some (f_merkle, s1) \<in>
-          set_dist (execute (p.create p.f_eval) init_state)"
+          set_pmf ((p.create p.f_eval) init_state)"
     and created_f: "p.created_tree p.f_eval f_merkle s1"
     and send_f:
-        "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
+        "Some ((), s2) \<in> set_pmf ((p.send (value f_merkle)) s1)"
     and f_nrounds_def: "f_nrounds = ceil_log clength"
     and trace_fri:
         "Some ((f_ps, f_ds, f_ls, f_ms), s_trace_fri) \<in>
-          set_dist (execute
-            (p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
+          set_pmf ((p.trace_fri_commit f_nrounds [p.f] [p.eval_domain] [p.f_eval]
               [f_merkle]) s2)"
     and f_len_ps: "length f_ps = Suc f_nrounds"
     and f_len_ds: "length f_ds = Suc f_nrounds"
@@ -2819,11 +2052,10 @@ proof (rule honest_prover_monad_outcome[OF prover])
           p.created_tree (f_ls ! i) (f_ms ! i) s_trace_fri"
     and trace_final_send:
         "Some ((), s_trace_final) \<in>
-          set_dist (execute (p.send (hd (last f_ls))) s_trace_fri)"
+          set_pmf ((p.send (hd (last f_ls))) s_trace_fri)"
     and alphas:
         "Some (as, s3) \<in>
-          set_dist (execute
-            (mmap (replicate (length spec)
+          set_pmf ((mmap (replicate (length spec)
               (do {
                 a \<leftarrow> p.receive_alpha_challenge;
                 p.send a;
@@ -2831,15 +2063,14 @@ proof (rule honest_prover_monad_outcome[OF prover])
               }))) s_trace_final)"
     and cp'_def: "cp' = p.cp as p.f_powers"
     and send_degree:
-        "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
+        "Some ((), s4) \<in> set_pmf ((p.send (of_nat (degree cp'))) s3)"
     and create_cp:
-        "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
+        "Some (cp_merkle, s5) \<in> set_pmf ((p.create (p.cp_eval as)) s4)"
     and created_cp: "p.created_tree (p.cp_eval as) cp_merkle s5"
     and nrounds_def: "nrounds = ceil_log (degree cp' + 1)"
     and fri:
         "Some ((ps, ds, ls, ms), s6) \<in>
-          set_dist (execute
-            (p.composition_fri_commit nrounds [cp'] [p.eval_domain]
+          set_pmf ((p.composition_fri_commit nrounds [cp'] [p.eval_domain]
               [p.cp_eval as] [cp_merkle]) s5)"
     and len_ps: "length ps = Suc nrounds"
     and len_ds: "length ds = Suc nrounds"
@@ -2852,11 +2083,10 @@ proof (rule honest_prover_monad_outcome[OF prover])
         "\<And>i. i < length ls \<Longrightarrow> i < length ms \<Longrightarrow>
           p.created_tree (ls ! i) (ms ! i) s6"
     and final_send:
-        "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
+        "Some ((), s_final) \<in> set_pmf ((p.send (hd (last ls))) s6)"
     and tail:
         "Some (prover_result, prover_state) \<in>
-          set_dist (execute
-            (ntimes (prover_query_round f_merkle f_ls f_ms ls ms) rounds) s_final)"
+          set_pmf ((ntimes (prover_query_round f_merkle f_ls f_ms ls ms) rounds) s_final)"
   from cp_eval_length_power obtain N where init_len:
     "length (p.cp_eval as) = 2 ^ N"
     by blast
@@ -2928,7 +2158,7 @@ proof (rule honest_prover_monad_outcome[OF prover])
 		      return (fr, f_fl, f_final, as', dg, fl, final)
 		    }"
 		  have prefix_nf:
-		    "None \<notin> dom (dist (execute ?prefix replay_state))"
+		    "None \<notin> set_pmf ((?prefix replay_state))"
 	    by (rule honest_trace_root_alpha_degree_fri_final_dynamic_from_prover_tail_no_failure[
 	        OF htv create_f send_f f_nrounds_def trace_fri trace_final_send alphas
 	          cp'_def send_degree create_cp nrounds_def fri final_send tail replay])
@@ -2941,19 +2171,18 @@ proof (rule honest_prover_monad_outcome[OF prover])
 	    by (simp add: Let_def verifier_query_round_def sm_bind_assoc split: prod.splits)
 	  show ?thesis
 	    unfolding full_eq
-	  proof (rule no_failure_bindI[OF prefix_nf])
+	  proof (rule no_failure_bindI, rule prefix_nf)
 	    fix out t
-	    assume prefix_out_raw: "Some (out, t) \<in> set_dist (execute ?prefix replay_state)"
+	    assume prefix_out_raw: "Some (out, t) \<in> set_pmf (?prefix replay_state)"
 	    obtain fr f_fl f_final as' dg fl final where out_eq:
 	      "out = (fr, f_fl, f_final, as', dg, fl, final)"
 	      by (cases out) auto
-		    show "None \<notin> dom (dist (execute
-		      ((case out of (fr, f_fl, f_final, as', dg, fl, final) \<Rightarrow>
+		    show "None \<notin> set_pmf ((((case out of (fr, f_fl, f_final, as', dg, fl, final) \<Rightarrow>
 		        ntimes (verifier_query_round fr f_fl f_final as' fl final) rounds)) t))"
 		    proof -
 		      have prefix_out:
 		        "Some ((fr, f_fl, f_final, as', dg, fl, final), t) \<in>
-		          set_dist (execute ?prefix replay_state)"
+		          set_pmf (?prefix replay_state)"
 		        using prefix_out_raw unfolding out_eq .
 		      obtain f_roots0 f_challenges0 roots0 challenges0 ys where
 		        f_len_roots0: "length f_roots0 = f_nrounds"
@@ -3073,8 +2302,7 @@ proof (rule honest_prover_monad_outcome[OF prover])
 			        using q_t_replay q_s_final_zero replay
 			        unfolding verifier_replay_state_def by simp
 			      have tail_nf:
-			        "None \<notin> dom
-			          (dist (execute (ntimes (verifier_query_round fr f_fl f_final as' fl final) rounds) t))"
+			        "None \<notin> set_pmf (((ntimes (verifier_query_round fr f_fl f_final as' fl final) rounds) t))"
 		        by (rule honest_verifier_query_tail_from_prover_tail_no_failure[
 		            OF htv create_f trace_fri f_len_ps f_len_ds f_len_ls f_len_ms f_layers
 		              f_created f_init_len f_n_le_N f_nrounds_def f_fl_eq0 f_final_eq
@@ -3091,22 +2319,20 @@ proof (rule honest_prover_monad_outcome[OF prover])
 
 lemma honest_trace_valid_implies_no_failure:
   assumes htv: "honest_trace_valid"
-  shows "None \<notin> dom (dist (execute exec init_state))"
+  shows "None \<notin> set_pmf ((exec init_state))"
   unfolding exec_def
-proof (rule no_failure_bindI[OF prover_monad_no_failure])
+proof (rule no_failure_bindI, rule prover_monad_no_failure)
   fix prover_result prover_state
   assume prover:
     "Some (prover_result, prover_state) \<in>
-      set_dist (execute p.prover_monad init_state)"
-  show "None \<notin> dom (dist (execute
-    (modify (\<lambda>c. c\<lparr>PState := 0, PTranscript := rev (PTranscript c),
+      set_pmf (p.prover_monad init_state)"
+  show "None \<notin> set_pmf (((modify (\<lambda>c. c\<lparr>PState := 0, PTranscript := rev (PTranscript c),
       PTraceFriCounter := 0, PCompositionFriCounter := 0,
       PAlphaCounter := 0, PQueryCounter := 0\<rparr>) \<bind>
       (\<lambda>_. v.verify_monad))
     prover_state))"
   proof (rule no_failure_bindI)
-    show "None \<notin> dom (dist (execute
-      (modify (\<lambda>c. c\<lparr>PState := 0, PTranscript := rev (PTranscript c),
+    show "None \<notin> set_pmf (((modify (\<lambda>c. c\<lparr>PState := 0, PTranscript := rev (PTranscript c),
         PTraceFriCounter := 0, PCompositionFriCounter := 0,
         PAlphaCounter := 0, PQueryCounter := 0\<rparr>))
       prover_state))"
@@ -3115,68 +2341,31 @@ proof (rule no_failure_bindI[OF prover_monad_no_failure])
     fix u replay_state
     assume reset:
       "Some (u, replay_state) \<in>
-        set_dist (execute
-          (modify (\<lambda>c. c\<lparr>PState := 0, PTranscript := rev (PTranscript c),
+        set_pmf ((modify (\<lambda>c. c\<lparr>PState := 0, PTranscript := rev (PTranscript c),
             PTraceFriCounter := 0, PCompositionFriCounter := 0,
             PAlphaCounter := 0, PQueryCounter := 0\<rparr>))
           prover_state)"
     have replay: "replay_state = verifier_replay_state prover_state"
       using modify_verifier_replay_state_outcome[OF reset] by simp
-    show "None \<notin> dom (dist (execute v.verify_monad replay_state))"
+    show "None \<notin> set_pmf ((v.verify_monad replay_state))"
       by (rule honest_verify_from_prover_no_failure[OF htv prover replay])
   qed
 qed
 
-lemma honest_query_decommitments_no_fail:
-  assumes "honest_trace_valid"
-  shows "no_failure exec init_state"
-  using honest_trace_valid_implies_no_failure[OF assms]
-  unfolding no_failure_def .
 
-lemma honest_fri_decommitments_no_fail:
-  assumes "honest_trace_valid"
-  shows "no_failure exec init_state"
-  using honest_trace_valid_implies_no_failure[OF assms]
-  unfolding no_failure_def .
 
-lemma honest_final_constant_no_fail:
-  assumes "honest_trace_valid"
-  shows "no_failure exec init_state"
-  using honest_trace_valid_implies_no_failure[OF assms]
-  unfolding no_failure_def .
 
-lemma honest_verify_no_fail:
-  assumes "honest_trace_valid"
-  shows "no_failure exec init_state"
-  using honest_trace_valid_implies_no_failure[OF assms]
-  unfolding no_failure_def .
-
-lemma wp_event_is_none_eq_wp_error:
-  "wp_event m (\<lambda>a. Option.is_none a) s = wp_error m s"
-  unfolding wp_event_def wp_error_def
-  by (rule arg_cong[where f="\<lambda>Q. wp m Q s"]) (auto intro!: ext split: option.splits)
-
-lemma wp_error_zero_if_no_failure:
-  assumes "None \<notin> dom (dist (execute m s))"
-  shows "wp_error m s = 0"
-proof -
-  have "failure_prob m s = 0"
-    using assms
-    unfolding failure_prob_def
-    by (cases "dist (execute m s) None") (auto simp: domIff)
-  then show ?thesis
-    by (simp add: wp_error_eq_failure_prob)
-qed
 
 lemma completeness_wp_reduction:
   assumes "honest_trace_valid"
   shows "wp_event exec (\<lambda>a. Option.is_none a) init_state = 0"
   using honest_trace_valid_implies_no_failure[OF assms]
-  by (simp add: wp_event_is_none_eq_wp_error wp_error_zero_if_no_failure)
+  by (auto simp only: wp_event_zero_iff Option.is_none_def)
+     (metis option.exhaust)
 
 lemma completeness:
   assumes "honest_trace_valid"
-  shows "wp_event exec (\<lambda>a. Option.is_none a) init_state \<le> (0::prob)"
+  shows "wp_event exec (\<lambda>a. Option.is_none a) init_state \<le> (0::real)"
   using completeness_wp_reduction[OF assms]
   by simp
 

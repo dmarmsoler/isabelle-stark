@@ -1,4 +1,4 @@
-(*  Title:      Stark/Square_Sequence.thy
+(*  Title:      Square_Sequence.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
@@ -10,6 +10,16 @@ theory Square_Sequence
     "HOL-Number_Theory.Number_Theory"
     Stark_Core.Galois_Field_5
 begin
+
+setup \<open>Sign.root_path #> Sign.add_path "Galois_Field_5"\<close>
+
+lift_definition to_nat :: "gf5 \<Rightarrow> nat" is nat .
+lift_definition of_nat :: "nat \<Rightarrow> gf5" is "\<lambda>x::nat. int (x mod 5)" by auto
+lemma of_nat_to_nat[simp]: "of_nat (to_nat x) = x"
+  by transfer fastforce
+
+setup \<open>Sign.root_path #> Sign.add_path "Square_Sequence"\<close>
+
 
 section \<open>Square Sequence Example\<close>
 
@@ -274,10 +284,7 @@ global_interpretation
   stark:
     stark
       concat_gf5 gf5_2 gf5_2 1 tlength 2 Galois_Field_5.to_nat Galois_Field_5.of_nat 5 spec 1
-  defines stark_send = channel.send
-      and stark_send2 = channel.send2
-      and stark_read = channel.read
-      and stark_g = stark.g
+  defines stark_g = stark.g
       and stark_G = stark.G
       and stark_h = stark.h
       and stark_H = stark.H
@@ -326,7 +333,6 @@ global_interpretation
     and prover_fri_commit = prover.fri_commit
     and prover_decommit_on_fri_layers = prover.decommit_on_fri_layers
     and prover_decommit_on_query = prover.decommit_on_query
-    and prover_sproof = prover.sproof
     and prover_prover_monad = prover.prover_monad
     and prover_f_powers = prover.f_powers
   apply (rule prover.intro)
@@ -349,10 +355,8 @@ global_interpretation
     verifier:
     verifier
      concat_gf5 gf5_2 gf5_2 1 tlength 2 Galois_Field_5.to_nat Galois_Field_5.of_nat 5 spec 1 spec2
-  defines verifier_receive_fri_commits = verifier.receive_fri_commits
-      and verifier_receive_query_commits = verifier.receive_query_commits
+  defines verifier_receive_query_commits = verifier.receive_query_commits
       and verifier_check_decommit_on_query = verifier.check_decommit_on_query
-      and verifier_verify = verifier.verify
       and verifier_cp_eval = verifier.cp_eval
       and verifier_verify_monad = verifier.verify_monad
   apply (rule verifier.intro)
@@ -361,10 +365,9 @@ global_interpretation
 
 subsection \<open>Creating and Verifying Proof\<close>
 
-text \<open>
-  The executable prover state can be inspected with \<open>value "prover_sproof"\<close>.
-  Concrete verifier transcripts are intentionally not hard-coded here: the transcript
-  shape changes when protocol checks such as trace FRI are added.
-\<close>
+text \<open>The native prover and verifier experiments are named prover_prover_monad
+  and verifier_verify_monad. The separate executable companion interprets their
+  explicit oracle/state programs using a pure hash. Concrete verifier transcripts
+  are intentionally not hard-coded here.\<close>
 
 end

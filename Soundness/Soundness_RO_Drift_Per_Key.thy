@@ -1,13 +1,13 @@
+(*  Title:      Soundness_RO_Drift_Per_Key.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_RO_Drift_Per_Key
- imports Soundness_FRI_Conditioned_Challenge_Relation
-   Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_State_Relation
+ imports
+  "Stark.FRI_Challenge_Prefix_Facts" "Stark.Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_State_Relation"
 begin
-
-section \<open>Constructor-aware drift-target cardinality\<close>
-
-text \<open>The old bounds sum separate full-domain projections. A single key
-  belongs to one constructor and contributes at most two values to their union.
-  No drift target is removed; current-input components still cost at most two.\<close>
 
 definition drift_key_values :: "'a protocol_hash_input \<Rightarrow> 'a set" where
  "drift_key_values k = (case k of
@@ -18,9 +18,6 @@ definition drift_key_values :: "'a protocol_hash_input \<Rightarrow> 'a set" whe
   | CompositionFriChallenge i s \<Rightarrow> {s}
   | AlphaChallenge i s \<Rightarrow> {s}
   | _ \<Rightarrow> {})"
-
-lemma finite_drift_key_values[simp]: "finite (drift_key_values k)"
- by (cases k) (simp_all add: drift_key_values_def)
 
 lemma card_drift_key_values: "card (drift_key_values k) \<le> 2"
  by (cases k) (simp_all add: drift_key_values_def card_insert_if)
@@ -72,10 +69,6 @@ lemma drift_union_cap:
    card_drift_key_union[of M] card_hash_input_component_values_le[of x]
  by linarith
 
-lemma first_root_drift_card:
- "card (first_root_relation_drift_targets M x) \<le> 2*card (fmdom' M)+2"
- by (rule order_trans[OF card_mono[OF _ first_root_drift_subset] drift_union_cap]) simp
-
 lemma conditioned_drift_card:
  "card (conditioned_fri_relation_drift_targets M x) \<le> 2*card (fmdom' M)+2"
  by (rule order_trans[OF card_mono[OF _ conditioned_drift_subset] drift_union_cap]) simp
@@ -86,11 +79,4 @@ lemma alpha_drift_card:
 
 end
 
-ML \<open>
-  List.app (fn th =>
-    if null (Thm.hyps_of th) andalso null (Thm_Deps.all_oracles [th])
-    then () else error "Unexpected per-key drift dependency")
-    @{thms soundness.first_root_drift_card soundness.conditioned_drift_card
-      soundness.alpha_drift_card};
-\<close>
 end

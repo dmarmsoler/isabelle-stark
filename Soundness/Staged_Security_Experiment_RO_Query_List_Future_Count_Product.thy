@@ -1,5 +1,12 @@
+(*  Title:      Staged_Security_Experiment_RO_Query_List_Future_Count_Product.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Staged_Security_Experiment_RO_Query_List_Future_Count_Product
-  imports Soundness_FRI_Query_Future_Count
+  imports
+  "Stark.Staged_Security_Experiment_RO_Query_List_Actual_Product" "Stark.Soundness_Staged_Query" "Stark.Soundness_FRI_Query_Future_Count"
 begin
 
 context soundness
@@ -22,22 +29,6 @@ lemma ro_query_witnesses_index_set_hit_None[simp]:
   "\<not> ro_query_witnesses_index_set_hit indices None"
   unfolding ro_query_witnesses_index_set_hit_def by simp
 
-lemma ro_query_witnesses_index_set_hit_empty[simp]:
-  "ro_query_witnesses_index_set_hit indices
-    (Some (([], [], []), s))"
-  unfolding ro_query_witnesses_index_set_hit_def by simp
-
-lemma ro_query_witnesses_index_set_hit_head_raw:
-  assumes hit:
-    "ro_query_witnesses_index_set_hit indices
-      (Some ((raw # raws, query_state # query_states,
-        chunk # chunks), t))"
-  shows "raw \<in> query_index_raw_preimage indices"
-  using hit
-  unfolding ro_query_witnesses_index_set_hit_def
-    query_index_raw_preimage_def
-  by simp
-
 lemma ro_query_witnesses_index_set_hit_tail:
   assumes hit:
     "ro_query_witnesses_index_set_hit indices
@@ -53,16 +44,16 @@ lemma ro_query_witnesses_index_set_hit_tail:
 lemma query_index_raw_preimage_envelope_probability_bound:
   assumes subset: "indices \<subseteq> query_sample_space"
   shows
-    "nnreal (card (query_index_raw_preimage indices)) / nnreal size \<le>
-      nnreal (query_raw_preimage_card_envelope (card indices)) /
-        nnreal size"
+    "real (card (query_index_raw_preimage indices)) / real size \<le>
+      real (query_raw_preimage_card_envelope (card indices)) /
+        real size"
 proof -
   have card_le:
     "card (query_index_raw_preimage indices) \<le>
       query_raw_preimage_card_envelope (card indices)"
     by (rule card_query_index_raw_preimage_le_query_envelope[OF subset])
   show ?thesis
-    by (rule nnreal_nat_divide_right_mono[OF card_le])
+    by (rule real_nat_divide_right_mono[OF card_le])
 qed
 
 lemma wp_receive_query_index_challenge_fresh_index_set_le:
@@ -76,8 +67,8 @@ lemma wp_receive_query_index_challenge_fresh_index_set_le:
         None \<Rightarrow> False
       | Some (raw, _) \<Rightarrow> raw \<in> query_index_raw_preimage indices)
       s \<le>
-      nnreal (query_raw_preimage_card_envelope (card indices)) /
-        nnreal size"
+      real (query_raw_preimage_card_envelope (card indices)) /
+        real size"
 proof -
   have raw:
     "wp_event receive_query_index_challenge
@@ -85,49 +76,15 @@ proof -
         None \<Rightarrow> False
       | Some (raw, _) \<Rightarrow> raw \<in> query_index_raw_preimage indices)
       s \<le>
-      nnreal (card (query_index_raw_preimage indices)) / nnreal size"
+      real (card (query_index_raw_preimage indices)) / real size"
     by (rule wp_receive_query_index_challenge_raw_set_le[OF fresh])
   show ?thesis
     by (rule order_trans[OF raw
           query_index_raw_preimage_envelope_probability_bound[OF subset]])
 qed
 
-lemma prob_power_nat_diff_antitone:
-  fixes p :: prob
-  assumes p_le: "p \<le> 1"
-    and ab: "a \<le> b"
-  shows "p ^ (n - a) \<le> p ^ (n - b)"
-proof -
-  have diff: "n - b \<le> n - a"
-    using ab by simp
-  show ?thesis
-    by (rule power_decreasing[OF diff]) (simp_all add: p_le)
-qed
-
-lemma prob_mult_power_nat_diff_le:
-  fixes p :: prob
-  assumes p_le: "p \<le> 1"
-  shows "p * p ^ (n - k) \<le> p ^ (Suc n - k)"
-proof (cases "k \<le> n")
-  case True
-  have diff: "Suc n - k = Suc (n - k)"
-    using True by simp
-  show ?thesis
-    unfolding diff power_Suc
-    by (simp add: mult.commute)
-next
-  case False
-  have n_le: "n \<le> k"
-    using False by simp
-  have sn_le: "Suc n \<le> k"
-    using False by simp
-  show ?thesis
-    using p_le n_le sn_le by simp
-qed
-
-
 lemma wp_ro_checked_staged_query_program_after_raw_future_count_bound:
-  fixes p :: prob
+  fixes p :: real
   assumes p_le: "p \<le> 1"
     and controlled:
       "controlled_ro_program q (query_opening_stage A i raw)"
@@ -139,6 +96,7 @@ lemma wp_ro_checked_staged_query_program_after_raw_future_count_bound:
           (ro_query_witnesses_index_set_hit indices)
           next_query_state \<le>
         p ^ (n - (query_future_prequery_count next_query_state + b))"
+    and p_nonneg: "0 \<le> p"
   shows
     "wp_event
       (do {
@@ -159,216 +117,51 @@ lemma wp_ro_checked_staged_query_program_after_raw_future_count_bound:
 proof -
   let ?Q = "ro_query_witnesses_index_set_hit indices"
   let ?D = "p ^ (n - (query_future_prequery_count s + q + b))"
-  show ?thesis
-    unfolding Let_def
-  proof (rule wp_event_bind_bound_by_cont)
-    show "\<not> ?Q None"
-      by simp
-  next
-    fix chunk s1
-    assume chunk_support:
-      "Some (chunk, s1) \<in>
-        set_dist (execute (query_opening_stage A i raw) s)"
-    have count_s1:
-      "query_future_prequery_count s1 \<le>
-        query_future_prequery_count s + q"
-      by (rule controlled_ro_program_query_future_prequery_count_bound[
-            OF controlled chunk_support])
-    show
-      "wp_event
-        (assert
-          (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-            composition_roots chunk) \<bind>
-          (\<lambda>_. do {
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, query_state # query_states, chunk # chunks)
-          }))
-        ?Q s1 \<le> ?D"
-    proof (rule wp_event_bind_bound_by_cont)
-      show "\<not> ?Q None"
-        by simp
-    next
-      fix u s2
-      assume assert_support:
-        "Some (u, s2) \<in>
-          set_dist
-            (execute
-              (assert
-                (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                  composition_roots chunk))
-              s1)"
-      have s2_eq: "s2 = s1"
-        using assert_support
-        unfolding assert_def
-        by (auto simp: throw_no_outcome split: if_splits)
-      show
-        "wp_event
-          (do {
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, query_state # query_states, chunk # chunks)
-          })
-          ?Q s2 \<le> ?D"
-        unfolding Let_def
-      proof (rule wp_event_bind_bound_by_cont)
-        show "\<not> ?Q None"
-          by simp
-      next
-        fix v s3
-        assume record_support:
-          "Some (v, s3) \<in>
-            set_dist (execute (ro_record_staged_messages chunk) s2)"
-        have v_eq: "v = ()"
-          by (cases v) simp
-        have count_s3:
-          "query_future_prequery_count s3 =
-            query_future_prequery_count s2"
-          by (rule
-              ro_record_staged_messages_query_future_prequery_count_eq[
-                OF record_support[unfolded v_eq]])
-        show
-          "wp_event
-            (do {
-              next_query_state \<leftarrow> get;
-              (raws, query_states, chunks) \<leftarrow>
-                ro_checked_staged_query_program_with_witnesses A trace_roots
-                  composition_roots next_query_state (Suc i) n;
-              return
-                (raw # raws, query_state # query_states, chunk # chunks)
-            })
-            ?Q s3 \<le> ?D"
-        proof (rule wp_event_bind_bound_by_cont)
-          show "\<not> ?Q None"
-            by simp
-        next
-          fix next_query_state s4
-          assume get_support:
-            "Some (next_query_state, s4) \<in> set_dist (execute get s3)"
-          have next_eq: "next_query_state = s4"
-            using get_support by simp
-          have s4_eq: "s4 = s3"
-            using get_support by simp
-          have count_s4:
-            "query_future_prequery_count s4 \<le>
-              query_future_prequery_count s + q"
-            using count_s1 count_s3
-            unfolding s2_eq s4_eq
-            by simp
-          have exponent_arg:
-            "query_future_prequery_count s4 + b \<le>
-              query_future_prequery_count s + q + b"
-            using count_s4 by simp
-          have tail_le:
-            "wp_event
-              (ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n)
-              (ro_query_witnesses_index_set_hit indices) s4 \<le> ?D"
-          proof -
-            have ih:
-              "wp_event
-                (ro_checked_staged_query_program_with_witnesses A trace_roots
-                  composition_roots s4 (Suc i) n)
-                (ro_query_witnesses_index_set_hit indices) s4 \<le>
-              p ^ (n - (query_future_prequery_count s4 + b))"
-              by (rule tail_bound[of s4])
-            have power_le:
-              "p ^ (n - (query_future_prequery_count s4 + b)) \<le> ?D"
-              unfolding Let_def
-              by (rule prob_power_nat_diff_antitone[
-                    OF p_le exponent_arg])
-            show ?thesis
-              unfolding next_eq
-              by (rule order_trans[OF ih power_le])
-          qed
-          show
-            "wp_event
-              (ro_checked_staged_query_program_with_witnesses A trace_roots
-                  composition_roots next_query_state (Suc i) n \<bind>
-                (\<lambda>(raws, query_states, chunks).
-                  return
-                    (raw # raws, query_state # query_states,
-                      chunk # chunks)))
-              ?Q s4 \<le> ?D"
-          proof (rule wp_event_bind_bound_by_head_event[
-                where P = "ro_query_witnesses_index_set_hit indices"])
-            show
-              "wp_event
-                (ro_checked_staged_query_program_with_witnesses A trace_roots
-                  composition_roots next_query_state (Suc i) n)
-                (ro_query_witnesses_index_set_hit indices) s4 \<le> ?D"
-              by (rule tail_le)
-          next
-            show
-              "?Q None \<Longrightarrow>
-                ro_query_witnesses_index_set_hit indices None"
-              by simp
-          next
-            fix result t out
-            assume tail_support:
-                "Some (result, t) \<in>
-                  set_dist
-                    (execute
-                      (ro_checked_staged_query_program_with_witnesses A
-                        trace_roots composition_roots next_query_state
-                        (Suc i) n)
-                      s4)"
-              and return_support:
-                "out \<in>
-                  set_dist
-                    (execute
-                      ((\<lambda>(raws, query_states, chunks).
-                          return
-                            (raw # raws, query_state # query_states,
-                              chunk # chunks))
-                        result)
-                      t)"
-              and hit: "?Q out"
-            obtain raws query_states chunks where result_eq:
-              "result = (raws, query_states, chunks)"
-              by (cases result) auto
-            obtain hit_result hit_state where out_some:
-              "out = Some (hit_result, hit_state)"
-              using hit by (cases out) auto
-            have return_support':
-              "Some (hit_result, hit_state) \<in>
-                set_dist
-                  (execute
-                    (return
-                      (raw # raws, query_state # query_states,
-                        chunk # chunks))
-                    t)"
-              using return_support out_some unfolding result_eq by simp
-            have out_eq:
-              "out =
-                Some
-                  ((raw # raws, query_state # query_states,
-                    chunk # chunks), t)"
-              using out_some return_support' by simp
-            have
-              "ro_query_witnesses_index_set_hit indices
-                (Some ((raws, query_states, chunks), t))"
-              by (rule ro_query_witnesses_index_set_hit_tail)
-                (use hit out_eq in simp)
-            then show
-              "ro_query_witnesses_index_set_hit indices
-                (Some (result, t))"
-              unfolding result_eq .
-          qed
-        qed
-      qed
-    qed
-  qed
-qed
+  let ?prefix = "do {
+    chunk \<leftarrow> query_opening_stage A i raw;
+    assert (verifier_query_round_chunk (index (to_nat raw)) trace_roots composition_roots chunk);
+    ro_record_staged_messages chunk;
+    next_query_state \<leftarrow> get;
+    return (chunk,next_query_state)
+  }"
+  let ?tail = "\<lambda>next_query_state. ro_checked_staged_query_program_with_witnesses A
+    trace_roots composition_roots next_query_state (Suc i) n"
+  let ?continue = "\<lambda>(chunk,next_query_state). ?tail next_query_state \<bind>
+    (\<lambda>(raws,query_states,chunks). return (raw#raws,query_state#query_states,chunk#chunks))"
+  have mapped: "wp_event (?continue (chunk,t)) ?Q t \<le> wp_event (?tail t) ?Q t" for chunk t
+    apply (simp only: prod.case split_def wp_event_bind_result_map fst_conv snd_conv)
+    apply (rule wp_event_mono_on_support)
+    by (auto split: option.splits prod.splits dest: ro_query_witnesses_index_set_hit_tail)
 
+  have prefix_count: "next_state=t \<and> query_future_prequery_count t \<le> query_future_prequery_count s+q"
+    if out: "Some ((chunk,next_state),t)\<in>set_pmf (?prefix s)" for chunk next_state t
+  proof -
+    obtain s1 where sampled: "Some (chunk,s1)\<in>set_pmf ((query_opening_stage A i raw) s)"
+      and recording: "Some ((),t)\<in>set_pmf ((ro_record_staged_messages chunk) s1)"
+      and state: "next_state=t"
+      using out by (auto elim!: set_pmf_bindE simp: assert_def split: if_splits)
+    have count: "query_future_prequery_count s1\<le>query_future_prequery_count s+q"
+      by (rule controlled_ro_program_query_future_prequery_count_bound[OF controlled sampled])
+    have preserved: "query_future_prequery_count t=query_future_prequery_count s1"
+      by (rule ro_record_staged_messages_query_future_prequery_count_eq[OF recording])
+    show ?thesis using count preserved state by simp
+  qed
+  have bound: "wp_event (?prefix \<bind> ?continue) ?Q s \<le> ?D"
+  proof (rule wp_event_bind_le_const[OF _ _ zero_le_power[OF p_nonneg]])
+    show "\<not>?Q None" by simp
+  next
+    fix result t assume out: "Some (result,t)\<in>set_pmf (?prefix s)"
+    obtain chunk next_state where result: "result=(chunk,next_state)" by (cases result)
+    have state: "next_state=t" and count: "query_future_prequery_count t\<le>query_future_prequery_count s+q"
+      using prefix_count[OF out[unfolded result]] by auto
+    have tail: "wp_event (?continue result) ?Q t\<le>p^(n-(query_future_prequery_count t+b))"
+      unfolding result state by (rule order_trans[OF mapped tail_bound])
+    have power: "p^(n-(query_future_prequery_count t+b))\<le>?D"
+      by (rule prob_power_nat_diff_antitone[OF p_le _ p_nonneg]) (use count in simp)
+    show "wp_event (?continue result) ?Q t\<le>?D" by (rule order_trans[OF tail power])
+  qed
+  show ?thesis using bound by (simp add: sm_bind_assoc)
+qed
 
 lemma wp_ro_checked_staged_query_program_after_raw_not_in_zero:
   assumes raw_not: "raw \<notin> query_index_raw_preimage indices"
@@ -388,73 +181,18 @@ lemma wp_ro_checked_staged_query_program_after_raw_not_in_zero:
           (raw # raws, query_state # query_states, chunk # chunks)
       })
       (ro_query_witnesses_index_set_hit indices) s = 0"
-proof (rule ccontr)
-  let ?Q = "ro_query_witnesses_index_set_hit indices"
-  assume nonzero:
-    "wp_event
-      (do {
-        chunk \<leftarrow> query_opening_stage A i raw;
-        assert
-          (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-            composition_roots chunk);
-        ro_record_staged_messages chunk;
-        next_query_state \<leftarrow> get;
-        (raws, query_states, chunks) \<leftarrow>
-          ro_checked_staged_query_program_with_witnesses A trace_roots
-            composition_roots next_query_state (Suc i) n;
-        return
-          (raw # raws, query_state # query_states, chunk # chunks)
-      })
-      ?Q s \<noteq> 0"
-  from wp_event_nonzero_imp_exists_support[OF nonzero]
-  obtain out where out_support:
-      "out \<in>
-        set_dist
-          (execute
-            (do {
-              chunk \<leftarrow> query_opening_stage A i raw;
-              assert
-                (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                  composition_roots chunk);
-              ro_record_staged_messages chunk;
-              next_query_state \<leftarrow> get;
-              (raws, query_states, chunks) \<leftarrow>
-                ro_checked_staged_query_program_with_witnesses A trace_roots
-                  composition_roots next_query_state (Suc i) n;
-              return
-                (raw # raws, query_state # query_states, chunk # chunks)
-            })
-            s)"
-    and hit: "?Q out"
-    by blast
-  obtain hit_result hit_state where out_some:
-    "out = Some (hit_result, hit_state)"
-    using hit by (cases out) auto
-  obtain chunk result t where return_support:
-    "Some (hit_result, hit_state) \<in>
-      set_dist
-        (execute
-          ((\<lambda>(raws, query_states, chunks).
-              return
-                (raw # raws, query_state # query_states, chunk # chunks))
-            result)
-          t)"
-    using out_support unfolding out_some
-    by (auto elim!: set_dist_bindE split: prod.splits)
-  obtain raws query_states chunks where result_eq:
-    "result = (raws, query_states, chunks)"
-    by (cases result) auto
-  have out_eq:
-    "out =
-      Some ((raw # raws, query_state # query_states, chunk # chunks), t)"
-    using out_some return_support unfolding result_eq by simp
-  have "raw \<in> query_index_raw_preimage indices"
-    by (rule ro_query_witnesses_index_set_hit_head_raw)
-      (use hit out_eq in simp)
-  then show False
-    using raw_not by blast
+proof -
+  have impossible:
+      "\<not> ro_query_witnesses_index_set_hit indices
+        (Some ((raw # raws, query_state # query_states, chunk # chunks), t))"
+    for raws query_states chunk chunks t
+    using raw_not unfolding ro_query_witnesses_index_set_hit_def
+      query_index_raw_preimage_def by auto
+  show ?thesis
+    unfolding wp_event_zero_iff
+    by (intro ballI; rename_tac out; case_tac out;
+        auto simp: impossible elim!: set_pmf_bindE split: prod.splits)
 qed
-
 
 lemma wp_ro_checked_staged_query_program_index_set_future_count_bound:
   assumes len_qs: "length qs = n"
@@ -468,8 +206,8 @@ lemma wp_ro_checked_staged_query_program_index_set_future_count_bound:
       (ro_checked_staged_query_program_with_witnesses A trace_roots
         composition_roots s i n)
       (ro_query_witnesses_index_set_hit indices) s \<le>
-    (nnreal (query_raw_preimage_card_envelope (card indices)) /
-      nnreal size) ^
+    (real (query_raw_preimage_card_envelope (card indices)) /
+      real size) ^
       (n - (query_future_prequery_count s + sum_list qs))"
   using len_qs controlled subset
 proof (induction n arbitrary: i s qs)
@@ -488,12 +226,13 @@ next
   have len_tail: "length qs_tail = n"
     using Suc.prems(1) unfolding qs_eq by simp
   let ?p =
-    "nnreal (query_raw_preimage_card_envelope (card indices)) /
-      nnreal size"
+    "real (query_raw_preimage_card_envelope (card indices)) /
+      real size"
   let ?b = "sum_list qs_tail"
   have p_le: "?p \<le> 1"
     by (rule query_sample_space_envelope_fraction_le_one[
           OF Suc.prems(3)])
+  have p_nonneg: "0 \<le> ?p" by simp
   have head_control:
     "\<And>raw. controlled_ro_program q (query_opening_stage A i raw)"
   proof -
@@ -545,271 +284,63 @@ next
             sum_list qs_tail))"
       by (rule Suc.IH[OF len_tail tail_control Suc.prems(3)])
   qed
-  show ?case
-  proof (cases
-      "fmlookup (HashMap s)
-        (QueryIndexChallenge (PQueryCounter s) (PState s))")
-    case None
-    let ?Head =
-      "\<lambda>out. case out of
-        None \<Rightarrow> False
-      | Some (raw, _) \<Rightarrow> raw \<in> query_index_raw_preimage indices"
-    let ?D =
-      "?p ^ (n - (query_future_prequery_count s + q + ?b))"
-    have head_bound:
-      "wp_event receive_query_index_challenge ?Head s \<le> ?p"
-      by (rule
-          wp_receive_query_index_challenge_fresh_index_set_le[
-            OF None Suc.prems(3)])
-    have bind_bound:
-      "wp_event
-        (ro_checked_staged_query_program_with_witnesses A trace_roots
-          composition_roots s i (Suc n))
-        (ro_query_witnesses_index_set_hit indices) s \<le>
-      wp_event receive_query_index_challenge ?Head s * ?D"
-      unfolding ro_checked_staged_query_program_with_witnesses.simps
-        Let_def
-    proof (rule wp_event_bind_bound_by_head_and_cont)
-      show
-        "\<not> ro_query_witnesses_index_set_hit indices None"
-        by simp
-    next
-      fix raw query_state
-      assume raw_support:
-          "Some (raw, query_state) \<in>
-            set_dist (execute receive_query_index_challenge s)"
-        and not_head:
-          "\<not> ?Head (Some (raw, query_state))"
-      have raw_not:
-        "raw \<notin> query_index_raw_preimage indices"
-        using not_head by simp
-      show
-        "wp_event
-          (do {
-            chunk \<leftarrow> query_opening_stage A i raw;
-            assert
-              (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                composition_roots chunk);
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, s # query_states, chunk # chunks)
-          })
-          (ro_query_witnesses_index_set_hit indices) query_state = 0"
-        by (rule
-            wp_ro_checked_staged_query_program_after_raw_not_in_zero[
-              OF raw_not])
-    next
-      fix raw query_state
-      assume raw_support:
-          "Some (raw, query_state) \<in>
-            set_dist (execute receive_query_index_challenge s)"
-        and head_hit:
-          "?Head (Some (raw, query_state))"
-      have count_query_state:
-        "query_future_prequery_count query_state \<le>
-          query_future_prequery_count s"
-        by (rule receive_query_index_challenge_future_count_le[
-              OF raw_support])
-      have after:
-        "wp_event
-          (do {
-            chunk \<leftarrow> query_opening_stage A i raw;
-            assert
-              (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                composition_roots chunk);
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, s # query_states, chunk # chunks)
-          })
-          (ro_query_witnesses_index_set_hit indices) query_state \<le>
-        ?p ^
-          (n -
-            (query_future_prequery_count query_state + q + ?b))"
-        by (rule
-            wp_ro_checked_staged_query_program_after_raw_future_count_bound[
-              OF p_le head_control tail_bound])
-      have exponent_arg:
-        "query_future_prequery_count query_state + q + ?b \<le>
-          query_future_prequery_count s + q + ?b"
-        using count_query_state by simp
-      have power_le:
-        "?p ^
-            (n -
-              (query_future_prequery_count query_state + q + ?b)) \<le>
-          ?D"
-        unfolding Let_def
-        by (rule prob_power_nat_diff_antitone[
-              OF p_le exponent_arg])
-      show
-        "wp_event
-          (do {
-            chunk \<leftarrow> query_opening_stage A i raw;
-            assert
-              (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                composition_roots chunk);
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, s # query_states, chunk # chunks)
-          })
-          (ro_query_witnesses_index_set_hit indices) query_state \<le> ?D"
-        by (rule order_trans[OF after power_le])
-    qed
-    have product_head:
-      "wp_event receive_query_index_challenge ?Head s * ?D \<le>
-        ?p * ?D"
-      by (rule mult_right_mono[OF head_bound]) simp
-    have product_round:
-      "?p * ?D \<le>
-        ?p ^
-          (Suc n -
-            (query_future_prequery_count s + q + ?b))"
-      unfolding Let_def
-      by (rule prob_mult_power_nat_diff_le[OF p_le])
-    have final_bound:
-      "wp_event
-        (ro_checked_staged_query_program_with_witnesses A trace_roots
-          composition_roots s i (Suc n))
-        (ro_query_witnesses_index_set_hit indices) s \<le>
-      ?p ^
-        (Suc n -
-          (query_future_prequery_count s + q + ?b))"
-      by (rule order_trans[OF bind_bound
-            order_trans[OF product_head product_round]])
-    show ?thesis
-      using final_bound
-      unfolding qs_eq
-      by (simp add: add.assoc)
-next
-    case (Some old_raw)
-    have current_dom:
-      "QueryIndexChallenge (PQueryCounter s) (PState s) \<in>
-        fmdom' (HashMap s)"
-      by (rule fmdom'I[OF Some])
-    have current_in:
-      "QueryIndexChallenge (PQueryCounter s) (PState s) \<in>
-        query_future_keys s"
-      unfolding query_future_keys_def
-      using current_dom by simp
-    have nonempty: "query_future_keys s \<noteq> {}"
-      using current_in by blast
-    have count_pos:
-      "0 < query_future_prequery_count s"
-      unfolding query_future_prequery_count_def
-      using finite_query_future_keys[of s] nonempty
-      by (simp add: card_gt_0_iff)
-    obtain c where count_eq:
-      "query_future_prequery_count s = Suc c"
-      using count_pos by (cases "query_future_prequery_count s") auto
-    have bind_bound:
-      "wp_event
-        (ro_checked_staged_query_program_with_witnesses A trace_roots
-          composition_roots s i (Suc n))
-        (ro_query_witnesses_index_set_hit indices) s \<le>
-      ?p ^ (n - (c + q + ?b))"
-      unfolding ro_checked_staged_query_program_with_witnesses.simps
-        Let_def
-    proof (rule wp_event_bind_bound_by_cont)
-      show
-        "\<not> ro_query_witnesses_index_set_hit indices None"
-        by simp
-    next
-      fix raw query_state
-      assume raw_support:
-        "Some (raw, query_state) \<in>
-          set_dist (execute receive_query_index_challenge s)"
-      have decrease:
-        "Suc (query_future_prequery_count query_state) \<le>
-          query_future_prequery_count s"
-        by (rule
-            receive_query_index_challenge_known_future_count_Suc_le[
-              OF Some raw_support])
-      have count_query_state:
-        "query_future_prequery_count query_state \<le> c"
-        using decrease count_eq by simp
-      have after:
-        "wp_event
-          (do {
-            chunk \<leftarrow> query_opening_stage A i raw;
-            assert
-              (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                composition_roots chunk);
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, s # query_states, chunk # chunks)
-          })
-          (ro_query_witnesses_index_set_hit indices) query_state \<le>
-        ?p ^
-          (n -
-            (query_future_prequery_count query_state + q + ?b))"
-        by (rule
-            wp_ro_checked_staged_query_program_after_raw_future_count_bound[
-              OF p_le head_control tail_bound])
-      have exponent_arg:
-        "query_future_prequery_count query_state + q + ?b \<le>
-          c + q + ?b"
-        using count_query_state by simp
-      have power_le:
-        "?p ^
-            (n -
-              (query_future_prequery_count query_state + q + ?b)) \<le>
-          ?p ^ (n - (c + q + ?b))"
-        by (rule prob_power_nat_diff_antitone[
-              OF p_le exponent_arg])
-      show
-        "wp_event
-          (do {
-            chunk \<leftarrow> query_opening_stage A i raw;
-            assert
-              (verifier_query_round_chunk (index (to_nat raw)) trace_roots
-                composition_roots chunk);
-            ro_record_staged_messages chunk;
-            next_query_state \<leftarrow> get;
-            (raws, query_states, chunks) \<leftarrow>
-              ro_checked_staged_query_program_with_witnesses A trace_roots
-                composition_roots next_query_state (Suc i) n;
-            return
-              (raw # raws, s # query_states, chunk # chunks)
-          })
-          (ro_query_witnesses_index_set_hit indices) query_state \<le>
-        ?p ^ (n - (c + q + ?b))"
-        by (rule order_trans[OF after power_le])
-    qed
-    have target_eq:
-      "?p ^ (n - (c + q + ?b)) =
-        ?p ^
-          (Suc n -
-            (query_future_prequery_count s + q + ?b))"
-      unfolding count_eq by simp
-    have final_bound:
-      "wp_event
-        (ro_checked_staged_query_program_with_witnesses A trace_roots
-          composition_roots s i (Suc n))
-        (ro_query_witnesses_index_set_hit indices) s \<le>
-      ?p ^
-        (Suc n -
-          (query_future_prequery_count s + q + ?b))"
-      using bind_bound target_eq by simp
-    show ?thesis
-      using final_bound
-      unfolding qs_eq
-      by (simp add: add.assoc)
+
+  let ?H = "\<lambda>out. case out of None \<Rightarrow> False | Some(raw,t) \<Rightarrow> raw \<in> query_index_raw_preimage indices"
+  let ?Q = "ro_query_witnesses_index_set_hit indices"
+  let ?K = "\<lambda>raw. do {
+    chunk \<leftarrow> query_opening_stage A i raw;
+    assert (verifier_query_round_chunk (index (to_nat raw)) trace_roots composition_roots chunk);
+    ro_record_staged_messages chunk;
+    next_query_state \<leftarrow> get;
+    (raws, query_states, chunks) \<leftarrow> ro_checked_staged_query_program_with_witnesses A trace_roots
+      composition_roots next_query_state (Suc i) n;
+    return (raw # raws, s # query_states, chunk # chunks) }"
+  let ?cached = "fmlookup (HashMap s) (QueryIndexChallenge (PQueryCounter s) (PState s)) \<noteq> None"
+  have step: "wp_event (sm_bind receive_query_index_challenge ?K) ?Q s \<le>
+    ?p ^ (Suc n - (query_future_prequery_count s + (q+?b)))"
+  proof (rule cached_fresh_credit_step[where cached="?cached" and credit=query_future_prequery_count,
+      OF p_nonneg p_le])
+    show "\<not> ?Q None" by simp
+  next
+    fix raw t
+    assume out: "Some(raw,t) \<in> set_pmf (receive_query_index_challenge s)"
+      and nohit: "\<not> ?H (Some(raw,t))"
+    have raw_not: "raw \<notin> query_index_raw_preimage indices" using nohit by simp
+    show "wp_event (?K raw) ?Q t = 0"
+      by (rule wp_ro_checked_staged_query_program_after_raw_not_in_zero[OF raw_not])
+  next
+    fix raw t
+    assume out: "Some(raw,t) \<in> set_pmf (receive_query_index_challenge s)"
+      and hit: "?H (Some(raw,t))"
+    have b: "wp_event (?K raw) ?Q t \<le> ?p ^ (n - (query_future_prequery_count t + q + ?b))"
+      by (rule wp_ro_checked_staged_query_program_after_raw_future_count_bound[
+        OF p_le head_control tail_bound p_nonneg])
+    show "wp_event (?K raw) ?Q t \<le> ?p ^ (n - (query_future_prequery_count t + (q+?b)))"
+      using b by (simp add: add.assoc)
+  next
+    fix raw t
+    assume "\<not> ?cached" and out: "Some(raw,t) \<in> set_pmf (receive_query_index_challenge s)"
+      and "?H (Some(raw,t))"
+    show "query_future_prequery_count t \<le> query_future_prequery_count s"
+      by (rule receive_query_index_challenge_future_count_le[OF out])
+  next
+    fix raw t
+    assume cached: "?cached" and out: "Some(raw,t) \<in> set_pmf (receive_query_index_challenge s)"
+      and "?H (Some(raw,t))"
+    obtain old where old: "fmlookup (HashMap s)
+      (QueryIndexChallenge (PQueryCounter s) (PState s)) = Some old" using cached by auto
+    show "Suc (query_future_prequery_count t) \<le> query_future_prequery_count s"
+      by (rule receive_query_index_challenge_known_future_count_Suc_le[OF old out])
+  next
+    assume fresh: "\<not> ?cached"
+    have fresh': "fmlookup (HashMap s)
+      (QueryIndexChallenge (PQueryCounter s) (PState s)) = None" using fresh by simp
+    show "wp_event receive_query_index_challenge ?H s \<le> ?p"
+      by (rule wp_receive_query_index_challenge_fresh_index_set_le[OF fresh' Suc.prems(3)])
   qed
+  show ?case
+    using step
+    by (simp add: qs_eq ro_checked_staged_query_program_with_witnesses.simps Let_def add.assoc)
 qed
 
 end

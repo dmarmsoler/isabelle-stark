@@ -1,4 +1,6 @@
-(*  Title:      Stark/Prime_192_Replay.thy
+(*  Title:      Prime_192_Replay.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 

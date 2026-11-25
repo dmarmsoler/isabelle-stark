@@ -1,17 +1,13 @@
+(*  Title:      FS_Prefix_Witness_Replay.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory FS_Prefix_Witness_Replay
- imports "Stark.FS_Builder_Accounting"
-   "Stark.Soundness_FRI_Query_Head_Range"
-   "Stark.Soundness_FRI_RO_Actual_Query_Trace_Composition_Target_Bound"
+ imports
+  "Stark.FS_Builder_Accounting" "Stark.Soundness_FRI_RO_Actual_Query_Trace_Composition_Target_Bound"
 begin
-
-section \<open>Witness-preserving conventional-FS replay\<close>
-
-text \<open>Exact replay equalities preserve the query-start state, first-root prefix,
-  raw queries, opening chunks, failure and final state. They hold locally for
-  fixed private choices while retaining adaptive oracle answers. The existing
-  private-program mixture removes that local restriction at the public theorem.
-  The head and tail quantities below are probability-accounting envelopes;
-  the operational compiler and its callback allowances are unchanged.\<close>
 
 context soundness
 begin
@@ -148,13 +144,13 @@ lemma fs_prefix_head_elimination:
  shows "ro_checked_staged_first_root_query_head_program(fs_compile_replay A P) =
    (fs_run P \<bind> (\<lambda>source. ro_checked_staged_first_root_query_head_program
      (fs_fixed_transcript_staged_adversary A source)))"
-proof (unfold fs_compile_replay_def, rule fs_wp_ext)
+proof (unfold fs_compile_replay_def, rule wp_ext)
  fix F s
  let ?family = "fs_fixed_transcript_staged_adversary A"
  have point: "wp(ro_checked_staged_first_root_query_head_program
      ((fs_replay_staged P ?family)\<lparr>trace_root_stage:=trace_root_stage(?family x)\<rparr>)) F t =
    wp(ro_checked_staged_first_root_query_head_program(?family x)) F t"
-   if out: "Some(x,t)\<in>set_dist(execute(fs_run P)s)" for x t
+   if out: "Some(x,t)\<in>set_pmf((fs_run P)s)" for x t
    by (rule fs_above_eqD[OF _ hash_ext_refl],
        rule fs_prefix_head_above[OF _ fs_fixed_callbacks_extend])
      (rule fs_callbacks_above_eq_root[OF fs_replay_staged_above_eq[OF fixed out]])
@@ -178,13 +174,13 @@ lemma fs_prefix_witness_builder_elimination:
  shows "ro_checked_staged_transcript_program_with_first_root_and_query_witnesses(fs_compile_replay A P) =
    (fs_run P \<bind> (\<lambda>source. ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
      (fs_fixed_transcript_staged_adversary A source)))"
-proof (unfold fs_compile_replay_def, rule fs_wp_ext)
+proof (unfold fs_compile_replay_def, rule wp_ext)
  fix F s
  let ?family = "fs_fixed_transcript_staged_adversary A"
  have point: "wp(ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
      ((fs_replay_staged P ?family)\<lparr>trace_root_stage:=trace_root_stage(?family x)\<rparr>)) F t =
    wp(ro_checked_staged_transcript_program_with_first_root_and_query_witnesses(?family x)) F t"
-   if out: "Some(x,t)\<in>set_dist(execute(fs_run P)s)" for x t
+   if out: "Some(x,t)\<in>set_pmf((fs_run P)s)" for x t
    by (rule fs_above_eqD[OF _ hash_ext_refl],
        rule fs_prefix_witness_builder_above[OF _ fs_fixed_callbacks_extend])
      (rule fs_callbacks_above_eq_root[OF fs_replay_staged_above_eq[OF fixed out]])
@@ -223,8 +219,7 @@ lemma fs_prefix_head_range:
 lemma fs_prefix_head_domain:
  assumes fixed: "fs_fixed P" and bound: "fs_query_bound Q P"
    and nonempty: "0<ceil_log clength"
-   and head: "Some ((prefix,data,qs),t)\<in>set_dist(execute
-     (ro_checked_staged_first_root_query_head_program(fs_compile_replay A P))
+   and head: "Some ((prefix,data,qs),t)\<in>set_pmf((ro_checked_staged_first_root_query_head_program(fs_compile_replay A P))
      adversary_initial_state)"
    and ext: "qs\<le>later" and clean: "\<not>hash_map_output_collision later"
  shows "card(fmdom'(HashMap qs))\<le>fs_prefix_head_budget Q"
@@ -280,23 +275,48 @@ definition fs_source_query_head where
 
 lemma fs_source_query_head_projection:
  assumes fixed: "fs_fixed P"
- and head: "Some ((source,x),t)\<in>set_dist(execute(fs_source_query_head A P)s)"
- shows "Some (x,t)\<in>set_dist(execute
-   (ro_checked_staged_first_root_query_head_program(fs_compile_replay A P))s)"
+ and head: "Some ((source,x),t)\<in>set_pmf((fs_source_query_head A P)s)"
+ shows "Some (x,t)\<in>set_pmf((ro_checked_staged_first_root_query_head_program(fs_compile_replay A P))s)"
  using head unfolding fs_source_query_head_def fs_prefix_head_elimination[OF fixed]
- by (auto elim!: set_dist_bindE intro: set_dist_bindI)
+ by (auto elim!: set_pmf_bindE intro: set_pmf_bindI)
+
+abbreviation fs_source_query_builder_tail where
+  "fs_source_query_builder_tail A \<equiv> \<lambda>(source,prefix,data,query_start).
+    ro_checked_staged_query_program_with_witnesses (fs_fixed_transcript_staged_adversary A source)
+      (staged_trace_fri_roots data) (staged_composition_fri_roots data) query_start 0 rounds \<bind>
+    (\<lambda>(raws,states,chunks). return
+      (prefix,data\<lparr>staged_query_chunks:=chunks\<rparr>,query_start,raws,states))"
+
+abbreviation fs_source_query_security_tail where
+  "fs_source_query_security_tail A \<equiv> \<lambda>(source,prefix,data,query_start).
+    ro_checked_staged_query_program_with_witnesses (fs_fixed_transcript_staged_adversary A source)
+      (staged_trace_fri_roots data) (staged_composition_fri_roots data) query_start 0 rounds \<bind>
+    (\<lambda>(raws,states,chunks).
+      ro_checked_verifier_state_transfer_with_saved
+        (staged_proof_transcript(data\<lparr>staged_query_chunks:=chunks\<rparr>)) \<bind>
+      (\<lambda>saved. ro_verify_monad \<bind>
+        (\<lambda>result. return (((prefix,data\<lparr>staged_query_chunks:=chunks\<rparr>,query_start,raws,states),saved),result))))"
+
+lemma fs_source_query_builder_decomposition:
+  assumes fixed: "fs_fixed P"
+  shows "ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+    (fs_compile_replay A P) = fs_source_query_head A P \<bind> fs_source_query_builder_tail A"
+  apply (subst fs_prefix_witness_builder_elimination[OF fixed])
+  unfolding fs_source_query_head_def
+    ro_checked_staged_transcript_program_with_first_root_and_query_witnesses_def
+  by (simp add: sm_bind_assoc split_def)
+
+lemma fs_source_query_security_decomposition:
+  assumes fixed: "fs_fixed P"
+  shows "ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
+    (fs_compile_replay A P) = fs_source_query_head A P \<bind> fs_source_query_security_tail A"
+  apply (subst fs_prefix_security_witness_elimination[OF fixed])
+  unfolding fs_source_query_head_def
+    ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses_def
+    ro_checked_staged_transcript_program_with_first_root_and_query_witnesses_def
+    ro_checked_verifier_state_transfer_with_saved_def
+  by (simp add: sm_bind_assoc split_def)
 
 end
-ML \<open>
-  val fs_prefix_checkpoints = @{thms soundness.fs_prefix_head_elimination
-    soundness.fs_prefix_witness_builder_elimination soundness.fs_prefix_security_witness_elimination
-    soundness.fs_prefix_head_range soundness.fs_prefix_head_domain
-    soundness.fs_prefix_fixed_query_target soundness.fs_prefix_fixed_query_verifier_target
-    soundness.fs_source_query_head_projection};
-  List.app (fn th =>
-    if null (Thm.hyps_of th) andalso null (Thm_Deps.all_oracles [th])
-    then writeln ("Witness replay: no hidden hypotheses/oracles; exported premises " ^
-      string_of_int (Thm.nprems_of th))
-    else error "Unexpected witness replay proof dependency") fs_prefix_checkpoints;
-\<close>
+
 end

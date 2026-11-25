@@ -1,8 +1,12 @@
+(*  Title:      Soundness_FRI_Conditioned_Query_Fiber.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Query_Fiber
   imports
-    Soundness_FRI_Conditioned_Authenticated_Bridge
-    Soundness_Query_Index_Modulo_Bounds
-    Soundness_FRI_Query_List_Exact_Product
+  "Stark.Soundness_FRI_Conditioned_Multiround" "Stark.Soundness_FRI_Composition_Replay_Gaps" "Stark.Soundness_Query_Index_Modulo_Bounds"
 begin
 
 context soundness
@@ -124,12 +128,6 @@ where
   "fri_conditioned_query_lists indices =
     {query_idxs. set query_idxs \<subseteq> indices \<and> length query_idxs = rounds}"
 
-lemma finite_fri_conditioned_query_lists:
-  assumes "finite indices"
-  shows "finite (fri_conditioned_query_lists indices)"
-  unfolding fri_conditioned_query_lists_def
-  by (rule finite_lists_length_eq[OF assms])
-
 lemma card_fri_conditioned_query_lists:
   assumes "finite indices"
   shows
@@ -137,68 +135,6 @@ lemma card_fri_conditioned_query_lists:
   unfolding fri_conditioned_query_lists_def
   using card_lists_length_eq[OF assms, of rounds]
   by (simp add: conj_commute)
-
-lemma fri_conditioned_residual_query_lists_restricted_subset:
-  assumes eval_power: "clength * scale = 2 ^ N"
-    and roots_le: "length roots \<le> N"
-    and layer_bound: "i < length roots"
-  shows
-    "fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-        fri_query_index_list_space \<subseteq>
-      fri_conditioned_query_lists
-        (fri_conditioned_query_indices roots i
-          (fri_conditioned_agreement_indices i
-            (layers ! i) (layers ! Suc i) (challenges ! i)))"
-proof
-  fix qs
-  assume qs:
-      "qs \<in>
-        fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space"
-  then have qs_len: "length qs = rounds"
-    and qs_space: "set qs \<subseteq> query_sample_space"
-    unfolding fri_query_index_list_space_def by auto
-  have entries:
-      "set qs \<subseteq>
-        fri_conditioned_query_indices roots i
-          (fri_conditioned_agreement_indices i
-            (layers ! i) (layers ! Suc i) (challenges ! i))"
-  proof
-    fix q
-    assume q_in: "q \<in> set qs"
-    then obtain round_idx where round_bound: "round_idx < length qs"
-      and q_eq: "q = qs ! round_idx"
-      by (metis in_set_conv_nth)
-    have agreement:
-        "fri_evidence_next_idx roots qs round_idx i \<in>
-          fri_conditioned_agreement_indices i
-            (layers ! i) (layers ! Suc i) (challenges ! i)"
-      using qs round_bound
-      unfolding fri_conditioned_residual_query_lists_def by auto
-    have mod_agreement:
-        "q mod length (fri_canonical_domain_at (Suc i)) \<in>
-          fri_conditioned_agreement_indices i
-            (layers ! i) (layers ! Suc i) (challenges ! i)"
-      using agreement
-        fri_evidence_next_idx_at[
-          OF eval_power roots_le layer_bound round_bound]
-        q_eq
-      by simp
-    show
-      "q \<in> fri_conditioned_query_indices roots i
-        (fri_conditioned_agreement_indices i
-          (layers ! i) (layers ! Suc i) (challenges ! i))"
-      using qs_space q_in mod_agreement
-      unfolding fri_conditioned_query_indices_def by auto
-  qed
-  show
-      "qs \<in> fri_conditioned_query_lists
-        (fri_conditioned_query_indices roots i
-          (fri_conditioned_agreement_indices i
-            (layers ! i) (layers ! Suc i) (challenges ! i)))"
-    unfolding fri_conditioned_query_lists_def
-    using qs_len entries by simp
-qed
 
 lemma modulo_preimage_card_envelope_mono:
   assumes "k \<le> l"
@@ -246,165 +182,6 @@ lemma fri_conditioned_agreement_indices_subset:
   unfolding fri_conditioned_agreement_indices_def
     fri_polynomial_agreement_indices_def
   by auto
-
-lemma card_fri_conditioned_residual_restricted:
-  assumes eval_power: "clength * scale = 2 ^ N"
-    and roots_le: "length roots \<le> N"
-    and layer_bound: "i < length roots"
-    and agreement_card:
-      "card (fri_conditioned_agreement_indices i
-        (layers ! i) (layers ! Suc i) (challenges ! i)) \<le> K"
-    and modulus_pos:
-      "0 < length (fri_canonical_domain_at (Suc i))"
-  shows
-    "card
-      (fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-        fri_query_index_list_space) \<le>
-      (modulo_preimage_card_envelope query_sample_space_size
-        (length (fri_canonical_domain_at (Suc i))) K) ^ rounds"
-proof -
-  let ?A =
-    "fri_conditioned_agreement_indices i
-      (layers ! i) (layers ! Suc i) (challenges ! i)"
-  let ?I = "fri_conditioned_query_indices roots i ?A"
-  have subset:
-      "fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space \<subseteq> fri_conditioned_query_lists ?I"
-    by (rule fri_conditioned_residual_query_lists_restricted_subset[
-        OF eval_power roots_le layer_bound])
-  have finite_lists: "finite (fri_conditioned_query_lists ?I)"
-    unfolding fri_conditioned_query_lists_def
-    by (rule finite_lists_length_eq)
-      (rule finite_fri_conditioned_query_indices)
-  have card_subset:
-      "card
-        (fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space) \<le>
-        card (fri_conditioned_query_lists ?I)"
-    by (rule card_mono[OF finite_lists subset])
-  have indices_card:
-      "card ?I \<le>
-        modulo_preimage_card_envelope query_sample_space_size
-          (length (fri_canonical_domain_at (Suc i))) K"
-    by (rule card_fri_conditioned_query_indices[
-        OF modulus_pos fri_conditioned_agreement_indices_subset
-          agreement_card])
-  have lists_card:
-      "card (fri_conditioned_query_lists ?I) = card ?I ^ rounds"
-    by (rule card_fri_conditioned_query_lists)
-      (rule finite_fri_conditioned_query_indices)
-  have card_subset_power:
-      "card
-        (fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space) \<le> card ?I ^ rounds"
-    using card_subset lists_card by simp
-  have envelope_power:
-      "card ?I ^ rounds \<le>
-        (modulo_preimage_card_envelope query_sample_space_size
-          (length (fri_canonical_domain_at (Suc i))) K) ^ rounds"
-    by (rule power_mono[OF indices_card]) simp
-  show ?thesis
-    by (rule order_trans[OF card_subset_power envelope_power])
-qed
-
-lemma modulo_preimage_card_envelope_strict:
-  assumes q_pos: "0 < q"
-    and q_le_N: "q \<le> N"
-    and k_lt: "k < q"
-  shows "modulo_preimage_card_envelope N q k < N"
-proof -
-  have quotient_pos: "0 < N div q"
-    using q_pos q_le_N
-    by (simp add: div_greater_zero_iff)
-  have block_strict: "(N div q) * k < (N div q) * q"
-    using quotient_pos k_lt by simp
-  have remainder_le: "min k (N mod q) \<le> N mod q"
-    by simp
-  have strict_sum:
-      "(N div q) * k + min k (N mod q) <
-        (N div q) * q + N mod q"
-    using block_strict remainder_le by linarith
-  have N_eq: "(N div q) * q + N mod q = N"
-    using div_mult_mod_eq[of N q] by simp
-  show ?thesis
-    unfolding modulo_preimage_card_envelope_def
-    using strict_sum N_eq by simp
-qed
-
-lemma card_fri_conditioned_residual_restricted_strict:
-  assumes eval_power: "clength * scale = 2 ^ N"
-    and roots_le: "length roots \<le> N"
-    and layer_bound: "i < length roots"
-    and agreement_card:
-      "card (fri_conditioned_agreement_indices i
-        (layers ! i) (layers ! Suc i) (challenges ! i)) \<le>
-        length (fri_canonical_domain_at (Suc i)) - 1"
-    and modulus_pos:
-      "0 < length (fri_canonical_domain_at (Suc i))"
-    and modulus_le_sample_space:
-      "length (fri_canonical_domain_at (Suc i)) \<le>
-        query_sample_space_size"
-    and rounds_pos: "0 < rounds"
-  shows
-    "card
-      (fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-        fri_query_index_list_space) < query_sample_space_size ^ rounds"
-proof -
-  let ?q = "length (fri_canonical_domain_at (Suc i))"
-  let ?E =
-    "modulo_preimage_card_envelope query_sample_space_size ?q (?q - 1)"
-  have card_le:
-      "card
-        (fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space) \<le> ?E ^ rounds"
-    by (rule card_fri_conditioned_residual_restricted[
-        OF eval_power roots_le layer_bound agreement_card modulus_pos])
-  have predecessor_lt: "?q - 1 < ?q"
-    using modulus_pos by simp
-  have envelope_lt: "?E < query_sample_space_size"
-    by (rule modulo_preimage_card_envelope_strict[
-        OF modulus_pos modulus_le_sample_space predecessor_lt])
-  have power_lt: "?E ^ rounds < query_sample_space_size ^ rounds"
-    by (rule power_strict_mono[OF envelope_lt _ rounds_pos]) simp
-  show ?thesis
-    by (rule le_less_trans[OF card_le power_lt])
-qed
-
-lemma fri_conditioned_residual_restricted_not_full:
-  assumes eval_power: "clength * scale = 2 ^ N"
-    and roots_le: "length roots \<le> N"
-    and layer_bound: "i < length roots"
-    and agreement_card:
-      "card (fri_conditioned_agreement_indices i
-        (layers ! i) (layers ! Suc i) (challenges ! i)) \<le>
-        length (fri_canonical_domain_at (Suc i)) - 1"
-    and modulus_pos:
-      "0 < length (fri_canonical_domain_at (Suc i))"
-    and modulus_le_sample_space:
-      "length (fri_canonical_domain_at (Suc i)) \<le>
-        query_sample_space_size"
-    and rounds_pos: "0 < rounds"
-  shows
-    "fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-        fri_query_index_list_space \<noteq> fri_query_index_list_space"
-proof
-  assume equality:
-      "fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space = fri_query_index_list_space"
-  have strict:
-      "card
-        (fri_conditioned_residual_query_lists roots challenges layers i \<inter>
-          fri_query_index_list_space) < query_sample_space_size ^ rounds"
-    by (rule card_fri_conditioned_residual_restricted_strict[
-        OF eval_power roots_le layer_bound agreement_card modulus_pos
-          modulus_le_sample_space rounds_pos])
-  have full_card:
-      "card fri_query_index_list_space = query_sample_space_size ^ rounds"
-    using card_fri_query_index_list_space
-    unfolding card_query_sample_space by simp
-  show False
-    using strict equality full_card by simp
-qed
 
 end
 

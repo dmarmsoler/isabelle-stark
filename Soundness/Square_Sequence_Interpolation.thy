@@ -1,5 +1,7 @@
-(*  Title: Stark/Square_Sequence_Interpolation.thy
-    License: BSD-3-Clause
+(*  Title:      Square_Sequence_Interpolation.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
 *)
 
 theory Square_Sequence_Interpolation

@@ -1,3 +1,9 @@
+(*  Title:      FS_Square_137_Arithmetic.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory FS_Square_137_Arithmetic
  imports FS_Square_135_Arithmetic
 begin

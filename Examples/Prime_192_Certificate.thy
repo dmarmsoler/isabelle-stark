@@ -1,4 +1,6 @@
-(*  Title:      Stark/Prime_192_Certificate.thy
+(*  Title:      Prime_192_Certificate.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 

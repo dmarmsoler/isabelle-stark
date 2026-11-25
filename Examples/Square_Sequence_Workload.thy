@@ -1,4 +1,6 @@
-(*  Title:      Stark/Square_Sequence_Workload.thy
+(*  Title:      Square_Sequence_Workload.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 

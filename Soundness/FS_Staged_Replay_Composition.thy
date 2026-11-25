@@ -1,22 +1,13 @@
-(* Title: Stark/FS_Staged_Replay_Composition.thy
-   License: BSD-3-Clause *)
+(*  Title:      FS_Staged_Replay_Composition.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Staged_Replay_Composition
-  imports FS_Fixed_Randomness_Replay
+  imports
+  "Stark.FS_Fixed_Randomness_Replay"
 begin
-
-section \<open>Replay composition through the actual staged experiment\<close>
-
-text \<open>The relation below compares computations on every extension of a fixed
-  oracle map. Its bind rule uses actual supported map extensions and retains
-  failure mass. Induction through the unchanged staged drivers makes this
-  relation applicable to all seven callback positions.
-
-  A fixed program retains arbitrary oracle-answer-dependent continuations. The
-  first producer run is executed, not assumed; after each supported outcome,
-  later replays return the same result on every extending map. This eliminates
-  later replays semantically, not operationally: their oracle calls still count.
-  No new oracle, protocol premise or staged interface is introduced.\<close>
 
 context soundness
 begin
@@ -31,29 +22,44 @@ lemma fs_above_eqD:
   "fs_above_eq t m n \<Longrightarrow> t\<le>u \<Longrightarrow> wp m F u = wp n F u"
   by (simp add: fs_above_eq_def)
 
-lemma fs_above_eq_bind:
-  assumes eq: "fs_above_eq t m n"
-    and ext: "hash_extension_preserving n"
-    and tail: "\<And>x. fs_above_eq t (k x) (l x)"
-  shows "fs_above_eq t (m \<bind> k) (n \<bind> l)"
-proof (unfold fs_above_eq_def, intro allI impI)
-  fix u F assume tu: "t\<le>u"
-  have cont: "wp(k x) F v = wp(l x) F v"
-    if out: "Some(x,v)\<in>set_dist(execute n u)" for x v
-  proof -
-    have uv: "u\<le>v" using ext out
-      unfolding hash_extension_preserving_def by blast
-    have tv: "t\<le>v" by (rule hash_ext_trans[OF tu uv])
-    show ?thesis by (rule fs_above_eqD[OF tail tv])
-  qed
-  show "wp (m \<bind> k) F u = wp (n \<bind> l) F u"
-    apply (simp only: wp_bind fs_above_eqD[OF eq tu])
-    apply (rule fs_wp_cong_on_support)
-    using cont by (auto split: option.splits prod.splits)
+
+lemma fs_above_eq_native:
+ "fs_above_eq t m n \<longleftrightarrow> (\<forall>u. t\<le>u \<longrightarrow> m u=n u)"
+proof
+ assume eq: "fs_above_eq t m n"
+ show "\<forall>u. t\<le>u \<longrightarrow> m u=n u"
+ proof (intro allI impI)
+  fix u assume tu: "t\<le>u"
+  show "m u=n u"
+    by (rule pmf_nn_integral_ext) (use eq tu in \<open>simp add: fs_above_eq_def wp_def\<close>)
+ qed
+next
+ assume eq: "\<forall>u. t\<le>u \<longrightarrow> m u=n u"
+ show "fs_above_eq t m n" using eq by (auto simp: fs_above_eq_def wp_def)
 qed
 
+lemma fs_above_eq_bind:
+ assumes eq: "fs_above_eq t m n"
+   and ext: "hash_extension_preserving n"
+   and tail: "\<And>x. fs_above_eq t (k x) (l x)"
+ shows "fs_above_eq t (m \<bind> k) (n \<bind> l)"
+ unfolding fs_above_eq_native
+proof (intro allI impI)
+ fix u assume tu: "t\<le>u"
+ have head: "\<And>v. t\<le>v \<Longrightarrow> m v=n v"
+   using eq by (simp add: fs_above_eq_native)
+ have extend: "\<And>u x v. (x,v)\<in>set_spmf (n u) \<Longrightarrow> u\<le>v"
+   using ext by (auto simp: hash_extension_preserving_def in_set_spmf)
+ have tails: "\<And>x v. t\<le>v \<Longrightarrow> k x v=l x v"
+   using tail by (simp add: fs_above_eq_native)
+ show "(m \<bind> k) u=(n \<bind> l) u"
+   unfolding Prob_Monad.sm_bind_def
+   by (rule Replay_Mixtures.spmf_state_extension_bind[where R="(\<le>)" and t=t and u=u and m=m and n=n and k=k and l=l, OF hash_ext_trans head extend tails tu])
+qed
+
+
 lemma fs_above_replay:
-  assumes "replayable_ro m" "Some(x,t)\<in>set_dist(execute m s)"
+  assumes "replayable_ro m" "Some(x,t)\<in>set_pmf(m s)"
   shows "fs_above_eq t (m \<bind> k) (k x)"
   using assms unfolding fs_above_eq_def replayable_ro_def
   by (simp add: wp_bind)
@@ -194,7 +200,7 @@ definition fs_replay_staged where
      query_opening_stage=\<lambda>i raw. fs_run P \<bind> (\<lambda>x. query_opening_stage(family x) i raw)\<rparr>"
 
 lemma fs_replay_staged_above_eq:
-  assumes "fs_fixed P" "Some(x,t)\<in>set_dist(execute(fs_run P)s)"
+  assumes "fs_fixed P" "Some(x,t)\<in>set_pmf((fs_run P)s)"
   shows "fs_callbacks_above_eq t (fs_replay_staged P family) (family x)"
   unfolding fs_callbacks_above_eq_def fs_replay_staged_def
   by (auto intro: fs_above_replay[OF fs_fixed_replayable[OF assms(1)] assms(2)])
@@ -233,24 +239,34 @@ lemma fs_callbacks_above_eq_root:
   shows "fs_callbacks_above_eq t (A\<lparr>trace_root_stage:=trace_root_stage B\<rparr>) B"
   using assms by (simp add: fs_callbacks_above_eq_def fs_above_eq_refl)
 
-lemma fs_replay_staged_elimination:
-  assumes fixed: "fs_fixed P" and ext: "\<And>x. fs_callbacks_extend(family x)"
-  shows "wp(ro_absorb_checked_staged_security_experiment(fs_replay_staged P family)) F s =
-    wp(fs_run P \<bind> (\<lambda>x. ro_absorb_checked_staged_security_experiment(family x))) F s"
-proof -
-  have point: "wp(ro_absorb_checked_staged_security_experiment
-      ((fs_replay_staged P family)\<lparr>trace_root_stage:=trace_root_stage(family x)\<rparr>)) F t =
-    wp(ro_absorb_checked_staged_security_experiment(family x)) F t"
-    if out: "Some(x,t)\<in>set_dist(execute(fs_run P)s)" for x t
-    by (rule fs_above_eqD[OF _ hash_ext_refl],
-        rule fs_experiment_above_eq[OF _ ext])
-      (rule fs_callbacks_above_eq_root[OF fs_replay_staged_above_eq[OF fixed out]])
-  show ?thesis
-    apply (subst fs_replay_staged_first)
-    apply (simp only: wp_bind)
-    apply (rule fs_wp_cong_on_support)
-    using point by (auto split: option.splits prod.splits)
+
+lemma fs_replay_staged_elimination_native:
+ assumes fixed: "fs_fixed P" and callbacks: "\<And>x. fs_callbacks_extend(family x)"
+ shows "ro_absorb_checked_staged_security_experiment(fs_replay_staged P family) =
+   (fs_run P \<bind> (\<lambda>x. ro_absorb_checked_staged_security_experiment(family x)))"
+proof (rule ext)
+ fix s
+ have point: "ro_absorb_checked_staged_security_experiment
+     ((fs_replay_staged P family)\<lparr>trace_root_stage:=trace_root_stage(family x)\<rparr>) t =
+   ro_absorb_checked_staged_security_experiment(family x) t"
+   if out: "(x,t)\<in>set_spmf ((fs_run P)s)" for x t
+ proof -
+  have supported: "Some (x,t)\<in>set_pmf ((fs_run P)s)" using out by (simp add: in_set_spmf)
+  have above: "fs_above_eq t
+     (ro_absorb_checked_staged_security_experiment
+       ((fs_replay_staged P family)\<lparr>trace_root_stage:=trace_root_stage(family x)\<rparr>))
+     (ro_absorb_checked_staged_security_experiment(family x))"
+    by (rule fs_experiment_above_eq[OF _ callbacks])
+       (rule fs_callbacks_above_eq_root[OF fs_replay_staged_above_eq[OF fixed supported]])
+  show ?thesis using above by (simp add: fs_above_eq_native hash_ext_refl)
+ qed
+ show "ro_absorb_checked_staged_security_experiment(fs_replay_staged P family) s =
+   (fs_run P \<bind> (\<lambda>x. ro_absorb_checked_staged_security_experiment(family x))) s"
+   unfolding fs_replay_staged_first Prob_Monad.sm_bind_def
+   by (rule bind_spmf_cong[OF refl]) (use point in \<open>auto split: prod.splits\<close>)
 qed
 
+
 end
+
 end

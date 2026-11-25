@@ -1,4 +1,4 @@
-(*  Title:      Stark/Controlled_RO.thy
+(*  Title:      Controlled_RO.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
@@ -6,18 +6,15 @@
 
 theory Controlled_RO
   imports
-    Soundness_Oracle
+  "Stark.Soundness_Oracle_Budgets"
+  "Oracle_Accounting.Oracle_Replay"
 begin
+
+hide_type (open) Monomorphic_Monad.prob
+setup \<open>Native_Probability_Visibility.restore\<close>
 
 context soundness
 begin
-
-text \<open>
-  Controlled random-oracle programs provide a capability-safe interface for
-  attacker stages.  The constructors expose ordinary probabilistic
-  computation and oracle queries, but no operation that can directly modify
-  the oracle map or protocol-local channel fields.
-\<close>
 
 inductive controlled_ro_program
   :: "nat \<Rightarrow>
@@ -28,7 +25,7 @@ where
 | Fail[intro]:
     "controlled_ro_program 0 throw"
 | Sample[intro]:
-    "controlled_ro_program 0 (lift (\<lambda>_. d))"
+    "finite (set_pmf d) \<Longrightarrow> controlled_ro_program 0 (lift (\<lambda>_. d))"
 | Query[intro]:
     "(\<forall>y. controlled_ro_program q (k y)) \<Longrightarrow>
       controlled_ro_program (Suc q)
@@ -41,6 +38,51 @@ where
 | Weaken:
     "controlled_ro_program q m \<Longrightarrow> q \<le> r \<Longrightarrow>
       controlled_ro_program r m"
+
+lemma controlled_ro_program_native:
+  assumes "controlled_ro_program q m"
+  shows "\<exists>P :: ('r,'f protocol_hash_input,'f) gpv.
+    interaction_bounded_by' (\<lambda>_. True) P q \<and>
+    (\<forall>s. exec_gpv fs_native_oracle P s = m s)"
+  using assms
+proof (induction rule: controlled_ro_program.induct)
+  case (Return x)
+  show ?case by (intro exI[of _ "Done x"]) (simp add: Prob_Monad.return_def)
+next
+  case Fail
+  show ?case by (intro exI[of _ Fail]) (simp add: Prob_Monad.throw_def)
+next
+  case (Sample d)
+  show ?case
+    by (intro exI[of _ "lift_spmf (spmf_of_pmf (d))"])
+       (simp add: Prob_Monad.lift_def map_spmf_conv_bind_spmf bind_spmf_bind_pmf split_def)
+next
+  case (Query q k x)
+  obtain G where G:
+    "\<And>y. interaction_bounded_by' (\<lambda>_. True) (G y) q"
+    "\<And>y s. exec_gpv fs_native_oracle (G y) s = (k y) s"
+    using Query.IH by metis
+  show ?case
+    by (intro exI[of _ "Pause x G"])
+       (simp add: G eSuc_enat[symmetric] fs_native_oracle_eq_hash[symmetric] Prob_Monad.sm_bind_def)
+next
+  case (Bind q m r k)
+  obtain P where P:
+    "interaction_bounded_by' (\<lambda>_. True) P q"
+    "\<And>s. exec_gpv fs_native_oracle P s = m s"
+    using Bind.IH(1) by blast
+  obtain G where G:
+    "\<And>x. interaction_bounded_by' (\<lambda>_. True) (G x) r"
+    "\<And>x s. exec_gpv fs_native_oracle (G x) s = (k x) s"
+    using Bind.IH(2) by metis
+  have bound: "interaction_bounded_by' (\<lambda>_. True) (bind_gpv P G) (q+r)"
+    by (rule interaction_bounded_by_bind_uniform[OF P(1) G(1)])
+  show ?case
+    by (intro exI[of _ "bind_gpv P G"]) (simp add: bound exec_gpv_bind P G Prob_Monad.sm_bind_def)
+next
+  case (Weaken q m r)
+  then show ?case by (meson interaction_bounded_by_mono enat_ord_simps(1))
+qed
 
 lemma hash_map_preserving_throw:
   "hash_map_preserving
@@ -57,15 +99,15 @@ lemma hash_map_preserving_state_independent_sample:
   "hash_map_preserving
     (lift (\<lambda>_. d) ::
       ('r, 'f protocol_channel) state_monad)"
-  unfolding hash_map_preserving_def lift.rep_eq lift_dist_def
-  by (auto simp: set_dist_dist_map)
+  unfolding hash_map_preserving_def Prob_Monad.lift_def spmf_of_pmf_def
+  by (auto simp: set_map_pmf)
 
 definition protocol_fields_preserving
   :: "('r, 'f protocol_channel) state_monad \<Rightarrow> bool"
   where
     "protocol_fields_preserving m \<longleftrightarrow>
       (\<forall>s x t.
-        Some (x, t) \<in> set_dist (execute m s) \<longrightarrow>
+        Some (x, t) \<in> set_pmf (m s) \<longrightarrow>
         PState t = PState s \<and>
         PTranscript t = PTranscript s \<and>
         PTraceFriCounter t = PTraceFriCounter s \<and>
@@ -77,185 +119,39 @@ lemma controlled_ro_program_preserves_protocol_fields:
   assumes "controlled_ro_program q m"
   shows "protocol_fields_preserving m"
   using assms
-proof (induction rule: controlled_ro_program.induct)
-  case (Return x)
-  then show ?case
-    unfolding protocol_fields_preserving_def by simp
-next
-  case Fail
-  then show ?case
-    unfolding protocol_fields_preserving_def
-    by (simp add: throw_no_outcome)
-next
-  case (Sample d)
-  then show ?case
-    unfolding protocol_fields_preserving_def lift.rep_eq lift_dist_def
-    by (auto simp: set_dist_dist_map)
-next
-  case (Query q k x)
-  show ?case
-    unfolding protocol_fields_preserving_def
-  proof (intro allI impI)
-    fix s result t
-    assume outcome:
-      "Some (result, t) \<in>
-        set_dist
-          (execute
-            ((hash x :: ('f, 'f protocol_channel) state_monad) \<bind> k) s)"
-    then obtain h u where
-      hash_out:
-        "Some (h, u) \<in>
-          set_dist
-            (execute (hash x :: ('f, 'f protocol_channel) state_monad) s)"
-      and rest: "Some (result, t) \<in> set_dist (execute (k h) u)"
-      by (auto elim!: set_dist_bindE)
-    have fields_u:
-      "PState u = PState s \<and>
-       PTranscript u = PTranscript s \<and>
-       PTraceFriCounter u = PTraceFriCounter s \<and>
-       PCompositionFriCounter u = PCompositionFriCounter s \<and>
-       PAlphaCounter u = PAlphaCounter s \<and>
-       PQueryCounter u = PQueryCounter s"
-      using hash_channel_preserves[OF hash_out] by simp
-    have preserving_k: "protocol_fields_preserving (k h)"
-      using Query.IH by blast
-    have fields_t:
-      "PState t = PState u \<and>
-       PTranscript t = PTranscript u \<and>
-       PTraceFriCounter t = PTraceFriCounter u \<and>
-       PCompositionFriCounter t = PCompositionFriCounter u \<and>
-       PAlphaCounter t = PAlphaCounter u \<and>
-       PQueryCounter t = PQueryCounter u"
-      using preserving_k rest
-      unfolding protocol_fields_preserving_def by blast
-    show
-      "PState t = PState s \<and>
-       PTranscript t = PTranscript s \<and>
-       PTraceFriCounter t = PTraceFriCounter s \<and>
-       PCompositionFriCounter t = PCompositionFriCounter s \<and>
-       PAlphaCounter t = PAlphaCounter s \<and>
-       PQueryCounter t = PQueryCounter s"
-      using fields_u fields_t by simp
+proof -
+  let ?fields = "\<lambda>s. (PState s, PTranscript s, PTraceFriCounter s,
+    PCompositionFriCounter s, PAlphaCounter s, PQueryCounter s)"
+  obtain P where run: "\<And>s. exec_gpv fs_native_oracle P s = m s"
+    using controlled_ro_program_native[OF assms] by blast
+  have step: "\<And>s key y t. (y,t) \<in> set_spmf (fs_native_oracle s key) \<Longrightarrow>
+      ?fields t = ?fields s"
+    by (auto simp: fs_native_oracle_eq_hash in_set_spmf dest: hash_channel_preserves)
+  have invariant: "?fields t = ?fields s"
+    if supported: "Some (x,t) \<in> set_pmf (m s)" for s x t
+  proof -
+    have out: "(x,t) \<in> set_spmf (exec_gpv fs_native_oracle P s)"
+      using supported by (simp add: run in_set_spmf)
+    show ?thesis
+      by (rule exec_gpv_preserves_relation[OF _ _ step out]) auto
   qed
-next
-  case (Bind q m r k)
-  show ?case
-    unfolding protocol_fields_preserving_def
-  proof (intro allI impI)
-    fix s result t
-    assume outcome:
-      "Some (result, t) \<in> set_dist (execute (m \<bind> k) s)"
-    then obtain x u where
-      first: "Some (x, u) \<in> set_dist (execute m s)"
-      and rest: "Some (result, t) \<in> set_dist (execute (k x) u)"
-      by (auto elim!: set_dist_bindE)
-    have fields_u:
-      "PState u = PState s \<and>
-       PTranscript u = PTranscript s \<and>
-       PTraceFriCounter u = PTraceFriCounter s \<and>
-       PCompositionFriCounter u = PCompositionFriCounter s \<and>
-       PAlphaCounter u = PAlphaCounter s \<and>
-       PQueryCounter u = PQueryCounter s"
-      using Bind.IH(1) first
-      unfolding protocol_fields_preserving_def by blast
-    have preserving_k: "protocol_fields_preserving (k x)"
-      using Bind.IH(2) by blast
-    have fields_t:
-      "PState t = PState u \<and>
-       PTranscript t = PTranscript u \<and>
-       PTraceFriCounter t = PTraceFriCounter u \<and>
-       PCompositionFriCounter t = PCompositionFriCounter u \<and>
-       PAlphaCounter t = PAlphaCounter u \<and>
-       PQueryCounter t = PQueryCounter u"
-      using preserving_k rest
-      unfolding protocol_fields_preserving_def by blast
-    show
-      "PState t = PState s \<and>
-       PTranscript t = PTranscript s \<and>
-       PTraceFriCounter t = PTraceFriCounter s \<and>
-       PCompositionFriCounter t = PCompositionFriCounter s \<and>
-       PAlphaCounter t = PAlphaCounter s \<and>
-       PQueryCounter t = PQueryCounter s"
-      using fields_u fields_t by simp
-  qed
-next
-  case (Weaken q m r)
-  then show ?case by simp
+  show ?thesis
+    using invariant unfolding protocol_fields_preserving_def by auto
 qed
-
-lemma hash_range_budget_throw:
-  "hash_range_budget 0
-    (throw :: ('r, 'f protocol_channel) state_monad)"
-  unfolding hash_range_budget_def
-  by (simp add: throw_no_outcome)
 
 lemma hash_collision_budget_throw:
   "hash_collision_budget 0
     (throw :: ('r, 'f protocol_channel) state_monad)"
   unfolding hash_collision_budget_def wp_event_def wp_def
-    throw.rep_eq dist_throw_def dist_delta_dist delta_map_def
+    Prob_Monad.throw_def
     hash_collision_budget_value_def hash_new_collision_event_def
   by simp
-
-lemma hash_target_program_throw:
-  "hash_target_program B 0
-    (throw :: ('r, 'f protocol_channel) state_monad)"
-  by (rule hash_map_preserving_imp_hash_target_program_zero)
-    (rule hash_map_preserving_throw)
-
-lemma hash_range_budget_state_independent_sample:
-  "hash_range_budget 0
-    (lift (\<lambda>_. d) ::
-      ('r, 'f protocol_channel) state_monad)"
-  unfolding hash_range_budget_def lift.rep_eq lift_dist_def
-  by (auto simp: set_dist_dist_map hash_map_output_values_def)
 
 lemma hash_map_preserving_imp_hash_collision_budget_zero:
   fixes m :: "('r, 'f protocol_channel) state_monad"
   assumes preserving: "hash_map_preserving m"
   shows "hash_collision_budget 0 m"
-  unfolding hash_collision_budget_def
-proof (intro allI impI)
-  fix s :: "'f protocol_channel"
-  assume clean: "\<not> hash_map_output_collision s"
-  have no_event:
-    "\<And>out. out \<in> set_dist (execute m s) \<Longrightarrow>
-      \<not> hash_new_collision_event s out"
-  proof -
-    fix out
-    assume support: "out \<in> set_dist (execute m s)"
-    show "\<not> hash_new_collision_event s out"
-    proof (cases out)
-      case None
-      then show ?thesis
-        unfolding hash_new_collision_event_def by simp
-    next
-      case (Some xt)
-      then obtain x t where xt: "xt = (x, t)"
-        by (cases xt) simp
-      have same: "HashMap t = HashMap s"
-        using preserving support Some xt
-        unfolding hash_map_preserving_def by blast
-      show ?thesis
-        using clean same Some xt
-        unfolding hash_new_collision_event_def
-          hash_map_new_output_collision_def hash_map_output_collision_def
-        by simp
-    qed
-  qed
-  have no_event_dom:
-    "\<And>out. out \<in> dom (dist (execute m s)) \<Longrightarrow>
-      \<not> hash_new_collision_event s out"
-    using no_event unfolding set_dist_def by blast
-  have "wp_event m (hash_new_collision_event s) s = 0"
-    unfolding wp_event_def wp_def dist_expect_def
-    by (intro sum.neutral) (simp add: no_event_dom)
-  then show
-    "wp_event m (hash_new_collision_event s) s \<le>
-      hash_collision_budget_value
-        (card (hash_map_output_values s)) 0"
-    unfolding hash_collision_budget_value_def by simp
-qed
+  by (rule hash_map_preserving_imp_hash_collision_budget_zero_semantic[OF preserving])
 
 lemma hash_collision_budget_state_independent_sample:
   "hash_collision_budget 0
@@ -264,81 +160,40 @@ lemma hash_collision_budget_state_independent_sample:
   by (rule hash_map_preserving_imp_hash_collision_budget_zero)
     (rule hash_map_preserving_state_independent_sample)
 
-lemma hash_target_program_state_independent_sample:
-  "hash_target_program B 0
-    (lift (\<lambda>_. d) ::
-      ('r, 'f protocol_channel) state_monad)"
-  by (rule hash_map_preserving_imp_hash_target_program_zero)
-    (rule hash_map_preserving_state_independent_sample)
-
 lemma controlled_ro_program_extension:
   assumes "controlled_ro_program q m"
   shows "hash_extension_preserving m"
   using assms
-proof (induction rule: controlled_ro_program.induct)
-  case (Return x)
-  then show ?case by (rule hash_extension_preserving_return)
-next
-  case Fail
-  then show ?case
-    by (rule hash_map_preserving_imp_hash_extension_preserving)
-      (rule hash_map_preserving_throw)
-next
-  case (Sample d)
-  then show ?case
-    by (rule hash_map_preserving_imp_hash_extension_preserving)
-      (rule hash_map_preserving_state_independent_sample)
-next
-  case (Query q k x)
-  have ext_k: "\<And>y. hash_extension_preserving (k y)"
-    using Query.IH by blast
-  show ?case
-    by (rule hash_extension_preserving_bind)
-      (rule hash_extension_preserving_hash, rule ext_k)
-next
-  case (Bind q m r k)
-  have ext_k: "\<And>x. hash_extension_preserving (k x)"
-    using Bind.IH(2) by blast
-  show ?case
-    by (rule hash_extension_preserving_bind[OF Bind.IH(1) ext_k])
-next
-  case (Weaken q m r)
-  then show ?case by simp
+proof -
+  obtain P where run: "\<And>s. exec_gpv fs_native_oracle P s = m s"
+    using controlled_ro_program_native[OF assms] by blast
+  show ?thesis unfolding hash_extension_preserving_def
+  proof (intro allI impI)
+    fix s x t
+    assume "Some (x,t) \<in> set_pmf (m s)"
+    then have out: "(x,t) \<in> set_spmf (exec_gpv fs_native_oracle P s)" by (simp add: run in_set_spmf)
+    show "s \<le> t"
+      by (rule exec_gpv_preserves_relation[OF hash_ext_refl hash_ext_trans fs_native_oracle_outcome(1) out])
+  qed
 qed
 
 lemma controlled_ro_program_range:
   assumes "controlled_ro_program q m"
   shows "hash_range_budget q m"
   using assms
-proof (induction rule: controlled_ro_program.induct)
-  case (Return x)
-  then show ?case by (rule hash_range_budget_return)
-next
-  case Fail
-  then show ?case by (rule hash_range_budget_throw)
-next
-  case (Sample d)
-  then show ?case by (rule hash_range_budget_state_independent_sample)
-next
-  case (Query q k x)
-  have range_k: "\<And>y. hash_range_budget q (k y)"
-    using Query.IH by blast
-  have "hash_range_budget (1 + q)
-      ((hash x :: ('f, 'f protocol_channel) state_monad)
-        \<bind> k)"
-    by (rule hash_range_budget_bind)
-      (rule hash_range_budget_hash, rule range_k)
-  then show ?case by simp
-next
-  case (Bind q m r k)
-  have range_k: "\<And>x. hash_range_budget r (k x)"
-    using Bind.IH(2) by blast
-  show ?case
-    by (rule hash_range_budget_bind[OF Bind.IH(1) range_k])
-next
-  case (Weaken q m r)
-  show ?case
-    by (rule hash_range_budget_mono[OF Weaken.hyps(2) Weaken.IH])
+proof -
+  obtain P where bound: "interaction_bounded_by' (\<lambda>_. True) P q"
+    and run: "\<And>s. exec_gpv fs_native_oracle P s = m s"
+    using controlled_ro_program_native[OF assms] by blast
+  show ?thesis unfolding hash_range_budget_def
+  proof (intro allI impI)
+    fix s x t
+    assume "Some (x,t) \<in> set_pmf (m s)"
+    then have out: "(x,t) \<in> set_spmf (exec_gpv fs_native_oracle P s)" by (simp add: run in_set_spmf)
+    show "card (hash_map_output_values t) \<le> card (hash_map_output_values s) + q"
+      unfolding hash_map_output_values_fmran
+      by (rule gpv_cached_oracle_range_bound[OF fs_native_oracle_cache_projection bound out])
+  qed
 qed
 
 lemma controlled_ro_program_collision:
@@ -353,7 +208,7 @@ next
   then show ?case by (rule hash_collision_budget_throw)
 next
   case (Sample d)
-  then show ?case by (rule hash_collision_budget_state_independent_sample)
+  show ?case by (rule hash_collision_budget_state_independent_sample)
 next
   case (Query q k x)
   have range_k: "\<And>y. hash_range_budget q (k y)"
@@ -388,56 +243,35 @@ lemma controlled_ro_program_target:
   assumes "controlled_ro_program q m"
   shows "hash_target_program B q m"
   using assms
-proof (induction rule: controlled_ro_program.induct)
-  case (Return x)
-  then show ?case by (rule hash_target_program_return)
-next
-  case Fail
-  then show ?case by (rule hash_target_program_throw)
-next
-  case (Sample d)
-  then show ?case by (rule hash_target_program_state_independent_sample)
-next
-  case (Query q k x)
-  have target_k: "\<And>y. hash_target_program B q (k y)"
-    using Query.IH by blast
-  have "hash_target_program B (1 + q)
-      ((hash x :: ('f, 'f protocol_channel) state_monad)
-        \<bind> k)"
-    by (rule hash_target_program_bind)
-      (rule hash_target_program_hash, rule target_k)
-  then show ?case by simp
-next
-  case (Bind q m r k)
-  have target_k: "\<And>x. hash_target_program B r (k x)"
-    using Bind.IH(2) by blast
-  show ?case
-    by (rule hash_target_program_bind[OF Bind.IH(1) target_k])
-next
-  case (Weaken q m r)
-  show ?case
-    by (rule hash_target_program_mono[OF Weaken.hyps(2) Weaken.IH])
+proof -
+  obtain P where bound: "interaction_bounded_by' (\<lambda>_. True) P q"
+    and run: "\<And>s. exec_gpv fs_native_oracle P s = m s"
+    using controlled_ro_program_native[OF assms] by blast
+  have budget: "hash_target_budget B q m"
+    unfolding hash_target_budget_def
+  proof
+    fix s :: "'f protocol_channel"
+    have response: "\<And>key :: 'f protocol_hash_input.
+        Sigma_Algebra.measure (measure_spmf (spmf_of_set (UNIV::'f set))) B
+        \<le> real (card B) / real size"
+      by (simp add: measure_spmf_of_set size_card)
+    have native: "Sigma_Algebra.measure (measure_spmf (exec_gpv fs_native_oracle P s))
+        {out. fmap_new_output B (HashMap s) (HashMap (snd out))}
+        \<le> (real (card B) / real size) * q"
+      by (rule gpv_cached_oracle_target_bound[OF fs_native_oracle_cache_projection bound _ response])
+         simp
+    have budget_value:
+      "(real (card B) / real size) * q = (hash_target_budget_value B q)"
+      by (simp add: hash_target_budget_value_def algebra_simps)
+    show "wp_event m (hash_new_output_hit_event B s) s \<le> hash_target_budget_value B q"
+
+      using native[unfolded budget_value]
+      by (simp add: wp_event_success hash_new_output_hit_event_def
+          hash_map_new_output_hit_shared_def run split_def)
+  qed
+  show ?thesis unfolding hash_target_program_def
+    using controlled_ro_program_extension[OF assms] budget by blast
 qed
-
-definition controlled_ro_admissible
-  :: "nat \<Rightarrow>
-      ('r, 'f protocol_channel) state_monad \<Rightarrow> bool"
-  where
-    "controlled_ro_admissible q m \<longleftrightarrow>
-      hash_extension_preserving m \<and>
-      hash_range_budget q m \<and>
-      hash_collision_budget q m \<and>
-      (\<forall>B. hash_target_program B q m)"
-
-lemma controlled_ro_program_admissible:
-  assumes "controlled_ro_program q m"
-  shows "controlled_ro_admissible q m"
-  unfolding controlled_ro_admissible_def
-  using controlled_ro_program_extension[OF assms]
-    controlled_ro_program_range[OF assms]
-    controlled_ro_program_collision[OF assms]
-    controlled_ro_program_target[OF assms]
-  by blast
 
 definition hash_relation_hit
   :: "('f protocol_hash_input \<Rightarrow> 'f \<Rightarrow> bool) \<Rightarrow>
@@ -459,77 +293,14 @@ definition hash_relation_hit_event
         None \<Rightarrow> False
       | Some (_, final) \<Rightarrow> hash_relation_hit R initial final)"
 
-lemma hash_relation_hit_after_update:
-  "hash_relation_hit R s
-      (s\<lparr>HashMap := fmupd x y (HashMap s)\<rparr>) \<longleftrightarrow>
-    fmlookup (HashMap s) x = None \<and> R x y"
-proof
-  assume hit:
-    "hash_relation_hit R s
-      (s\<lparr>HashMap := fmupd x y (HashMap s)\<rparr>)"
-  then obtain k z where fresh:
-      "fmlookup (HashMap s) k = None"
-    and lookup:
-      "fmlookup (fmupd x y (HashMap s)) k = Some z"
-    and rel: "R k z"
-    by (auto simp: hash_relation_hit_def)
-  have "k = x"
-  proof (rule ccontr)
-    assume "k \<noteq> x"
-    then have "fmlookup (HashMap s) k = Some z"
-      using lookup by simp
-    then show False using fresh by simp
-  qed
-  then show "fmlookup (HashMap s) x = None \<and> R x y"
-    using fresh lookup rel by simp
-next
-  assume "fmlookup (HashMap s) x = None \<and> R x y"
-  then show
-    "hash_relation_hit R s
-      (s\<lparr>HashMap := fmupd x y (HashMap s)\<rparr>)"
-    unfolding hash_relation_hit_def by auto
-qed
-
-lemma wp_hash_relation_hit:
-  fixes x :: "'f protocol_hash_input"
-    and s :: "'f protocol_channel"
-  shows
-    "wp_event (hash x) (hash_relation_hit_event R s) s =
-      (if fmlookup (HashMap s) x = None
-       then nnreal (card {y. R x y}) / nnreal size
-       else 0)"
-proof (cases "fmlookup (HashMap s) x")
-  case None
-  have indicator:
-    "(\<lambda>y. if hash_relation_hit R s
-        (s\<lparr>HashMap := fmupd x y (HashMap s)\<rparr>)
-      then 1 else 0 :: prob) =
-      (\<lambda>y. if y \<in> {y. R x y} then 1 else 0)"
-    by (rule ext)
-      (simp add: hash_relation_hit_after_update None)
-  have "wp_event (hash x) (hash_relation_hit_event R s) s =
-      dist_expect (hash_dist x s)
-        (\<lambda>y. if y \<in> {y. R x y} then 1 else 0)"
-    unfolding wp_event_def hash_relation_hit_event_def
-    by (simp add: wp_hash indicator)
-  also have "... = nnreal (card {y. R x y}) / nnreal size"
-    by (rule dist_expect_hash_dist_fresh_indicator[OF None])
-  finally show ?thesis using None by simp
-next
-  case (Some y)
-  have no_hit:
-    "\<not> hash_relation_hit R s
-      (s\<lparr>HashMap := fmupd x y (HashMap s)\<rparr>)"
-    by (simp add: hash_relation_hit_after_update Some)
-  show ?thesis
-    unfolding wp_event_def hash_relation_hit_event_def
-    by (simp add: wp_hash Some hash_dist_def option_default_dist_def no_hit)
-qed
-
-definition hash_relation_budget_value :: "nat \<Rightarrow> nat \<Rightarrow> prob"
+definition hash_relation_budget_value :: "nat \<Rightarrow> nat \<Rightarrow> real"
   where
     "hash_relation_budget_value b q =
-      nnreal (q * b) / nnreal size"
+      real (q * b) / real size"
+
+lemma hash_relation_budget_value_nonneg [simp]:
+  "0 \<le> hash_relation_budget_value b q"
+  by (simp add: hash_relation_budget_value_def)
 
 definition hash_relation_budget
   :: "('f protocol_hash_input \<Rightarrow> 'f \<Rightarrow> bool) \<Rightarrow>
@@ -549,503 +320,44 @@ definition hash_relation_program
     "hash_relation_program R b q m \<longleftrightarrow>
       hash_extension_preserving m \<and> hash_relation_budget R b q m"
 
+lemma hash_relation_budget_value_native_scale:
+  "(real b / real size) * q = (hash_relation_budget_value b q)"
+  by (simp add: hash_relation_budget_value_def algebra_simps)
+
 lemma hash_relation_budget_value_add:
   "hash_relation_budget_value b q + hash_relation_budget_value b r =
     hash_relation_budget_value b (q + r)"
   unfolding hash_relation_budget_value_def
-  by (simp add: add_divide_nnreal algebra_simps)
+  by (simp add: add_divide_distrib algebra_simps)
 
-lemma hash_relation_budget_value_mono:
-  assumes "q \<le> r"
-  shows "hash_relation_budget_value b q \<le> hash_relation_budget_value b r"
-  unfolding hash_relation_budget_value_def
-  apply (subst nn2real_le_iff[symmetric])
-  using assms by (simp add: divide_right_mono mult_right_mono)
 
-lemma hash_relation_budget_value_mono_left:
-  assumes "b \<le> c"
-  shows "hash_relation_budget_value b q \<le> hash_relation_budget_value c q"
-  unfolding hash_relation_budget_value_def
-  apply (subst nn2real_le_iff[symmetric])
-  using assms by (simp add: divide_right_mono mult_left_mono)
 
-lemma hash_relation_hit_event_step_bound:
-  fixes m :: "('r, 'f protocol_channel) state_monad"
-  assumes ext_st: "s \<le> t"
-    and ext_m: "hash_extension_preserving m"
-  shows
-    "wp_event m (hash_relation_hit_event R s) t \<le>
-      (if hash_relation_hit R s t then 1
-       else wp_event m (hash_relation_hit_event R t) t)"
-proof (cases "hash_relation_hit R s t")
-  case True
-  then show ?thesis
-    using wp_event_le_1[of m "hash_relation_hit_event R s" t] by simp
-next
-  case False
-  have mono:
-    "wp_event m (hash_relation_hit_event R s) t \<le>
-      wp_event m (hash_relation_hit_event R t) t"
-  proof (rule wp_event_mono_on_support)
-    fix out
-    assume support: "out \<in> set_dist (execute m t)"
-      and hit_s: "hash_relation_hit_event R s out"
-    show "hash_relation_hit_event R t out"
-    proof (cases out)
-      case None
-      then show ?thesis
-        using hit_s unfolding hash_relation_hit_event_def by simp
-    next
-      case (Some xu)
-      then obtain x u where xu: "xu = (x, u)"
-        by (cases xu) simp
-      have out: "Some (x, u) \<in> set_dist (execute m t)"
-        using support Some xu by simp
-      have ext_tu: "t \<le> u"
-        using ext_m out unfolding hash_extension_preserving_def by blast
-      from hit_s obtain k y where fresh_s:
-          "fmlookup (HashMap s) k = None"
-        and lookup_u: "fmlookup (HashMap u) k = Some y"
-        and rel: "R k y"
-        unfolding hash_relation_hit_event_def hash_relation_hit_def
-        using Some xu by auto
-      show ?thesis
-      proof (cases "fmlookup (HashMap t) k")
-        case None
-        then show ?thesis
-          using Some xu lookup_u rel
-          unfolding hash_relation_hit_event_def hash_relation_hit_def
-          by auto
-      next
-        case (Some z)
-        have lookup_u_z: "fmlookup (HashMap u) k = Some z"
-          by (rule hash_extension_lookup[OF Some ext_tu])
-        have "z = y" using lookup_u lookup_u_z by simp
-        then have "hash_relation_hit R s t"
-          unfolding hash_relation_hit_def
-          using fresh_s Some rel by blast
-        then show ?thesis using False by contradiction
-      qed
-    qed
-  qed
-  then show ?thesis using False by simp
-qed
 
-lemma hash_relation_budget_bind:
+
+lemma hash_relation_hit_event_as_state_event:
+  "hash_relation_hit_event R a = outcome_state_event False
+    (\<lambda>t. hash_relation_hit R a t)"
+  by (rule ext) (simp add: hash_relation_hit_event_def outcome_state_event_def
+    split: option.splits prod.splits)
+
+lemma hash_relation_program_of_projection:
   fixes m :: "('x, 'f protocol_channel) state_monad"
-    and k :: "'x \<Rightarrow> ('y, 'f protocol_channel) state_monad"
-  assumes m_ext: "hash_extension_preserving m"
-    and m_budget: "hash_relation_budget R b q m"
-    and k_ext: "\<And>x. hash_extension_preserving (k x)"
-    and k_budget: "\<And>x. hash_relation_budget R b r (k x)"
-  shows "hash_relation_budget R b (q + r) (m \<bind> k)"
-  unfolding hash_relation_budget_def
-proof (intro allI)
-  fix s :: "'f protocol_channel"
-  let ?E = "hash_relation_hit_event R s"
-  let ?Tail =
-    "\<lambda>out. case out of
-      None \<Rightarrow> 0
-    | Some (x, t) \<Rightarrow>
-        if hash_relation_hit R s t then 0
-        else wp_event (k x) (hash_relation_hit_event R t) t"
-  let ?R = "\<lambda>out. (if ?E out then 1 else 0) + ?Tail out"
-  have split:
-    "wp_event (m \<bind> k) ?E s \<le> wp m ?R s"
-  proof -
-    have exact:
-      "wp_event (m \<bind> k) ?E s =
-        wp m
-          (\<lambda>out. case out of
-            None \<Rightarrow> 0
-          | Some (x, t) \<Rightarrow> wp_event (k x) ?E t) s"
-      unfolding wp_event_def hash_relation_hit_event_def
-      by (simp add: wpsimps)
-    have "wp m
-          (\<lambda>out. case out of
-            None \<Rightarrow> 0
-          | Some (x, t) \<Rightarrow> wp_event (k x) ?E t) s
-        \<le> wp m ?R s"
-    proof (rule wp_mono_on_support)
-      fix out
-      assume support: "out \<in> set_dist (execute m s)"
-      show "(case out of
-            None \<Rightarrow> 0
-          | Some (x, t) \<Rightarrow> wp_event (k x) ?E t) \<le> ?R out"
-      proof (cases out)
-        case None
-        then show ?thesis
-          unfolding hash_relation_hit_event_def by simp
-      next
-        case (Some xt)
-        then obtain x t where xt: "xt = (x, t)"
-          by (cases xt) simp
-        have m_out: "Some (x, t) \<in> set_dist (execute m s)"
-          using support Some xt by simp
-        have ext_st: "s \<le> t"
-          using m_ext m_out unfolding hash_extension_preserving_def by blast
-        have step:
-          "wp_event (k x) ?E t \<le>
-            (if hash_relation_hit R s t then 1
-             else wp_event (k x) (hash_relation_hit_event R t) t)"
-          by (rule hash_relation_hit_event_step_bound
-              [OF ext_st k_ext[of x]])
-        show ?thesis
-          using Some xt step
-          unfolding hash_relation_hit_event_def
-          by (cases "hash_relation_hit R s t") simp_all
-      qed
-    qed
-    then show ?thesis unfolding exact .
-  qed
-  have head_bound:
-    "wp_event m ?E s \<le> hash_relation_budget_value b q"
-    using m_budget unfolding hash_relation_budget_def by blast
-  have tail_bound:
-    "wp m ?Tail s \<le> hash_relation_budget_value b r"
-  proof (rule wp_le_const_on_support)
-    fix out
-    assume support: "out \<in> set_dist (execute m s)"
-    show "?Tail out \<le> hash_relation_budget_value b r"
-    proof (cases out)
-      case None
-      then show ?thesis
-        unfolding hash_relation_budget_value_def by simp
-    next
-      case (Some xt)
-      then obtain x t where xt: "xt = (x, t)"
-        by (cases xt) simp
-      have tail:
-        "wp_event (k x) (hash_relation_hit_event R t) t \<le>
-          hash_relation_budget_value b r"
-        using k_budget[of x] unfolding hash_relation_budget_def by blast
-      show ?thesis using Some xt tail by simp
-    qed
-  qed
-  have "wp_event (m \<bind> k) ?E s \<le> wp m ?R s"
-    by (rule split)
-  also have "... = wp_event m ?E s + wp m ?Tail s"
-    unfolding wp_event_def wp_def dist_expect_def
-    by (simp add: sum.distrib algebra_simps
-        hash_relation_hit_event_def)
-  also have "... \<le>
-      hash_relation_budget_value b q + hash_relation_budget_value b r"
-    by (intro add_mono head_bound tail_bound)
-  also have "... = hash_relation_budget_value b (q + r)"
-    by (rule hash_relation_budget_value_add)
-  finally show
-    "wp_event (m \<bind> k) (hash_relation_hit_event R s) s \<le>
-      hash_relation_budget_value b (q + r)" .
-qed
-
-lemma hash_relation_budget_bind_on_outcomes:
-  fixes m :: "('x, 'f protocol_channel) state_monad"
-    and k :: "'x \<Rightarrow> ('y, 'f protocol_channel) state_monad"
-  assumes m_ext: "hash_extension_preserving m"
-    and m_budget: "hash_relation_budget R b q m"
-    and k_ext:
-      "\<And>s x t. Some (x, t) \<in> set_dist (execute m s) \<Longrightarrow>
-        hash_extension_preserving (k x)"
-    and k_budget:
-      "\<And>s x t. Some (x, t) \<in> set_dist (execute m s) \<Longrightarrow>
-        hash_relation_budget R b r (k x)"
-  shows "hash_relation_budget R b (q + r) (m \<bind> k)"
-  unfolding hash_relation_budget_def
-proof (intro allI)
-  fix s :: "'f protocol_channel"
-  let ?E = "hash_relation_hit_event R s"
-  let ?Tail =
-    "\<lambda>out. case out of
-      None \<Rightarrow> 0
-    | Some (x, t) \<Rightarrow>
-        if hash_relation_hit R s t then 0
-        else wp_event (k x) (hash_relation_hit_event R t) t"
-  let ?R = "\<lambda>out. (if ?E out then 1 else 0) + ?Tail out"
-  have split:
-    "wp_event (m \<bind> k) ?E s \<le> wp m ?R s"
-  proof -
-    have exact:
-      "wp_event (m \<bind> k) ?E s =
-        wp m
-          (\<lambda>out. case out of
-            None \<Rightarrow> 0
-          | Some (x, t) \<Rightarrow> wp_event (k x) ?E t) s"
-      unfolding wp_event_def hash_relation_hit_event_def
-      by (simp add: wpsimps)
-    have "wp m
-          (\<lambda>out. case out of
-            None \<Rightarrow> 0
-          | Some (x, t) \<Rightarrow> wp_event (k x) ?E t) s
-        \<le> wp m ?R s"
-    proof (rule wp_mono_on_support)
-      fix out
-      assume support: "out \<in> set_dist (execute m s)"
-      show "(case out of
-            None \<Rightarrow> 0
-          | Some (x, t) \<Rightarrow> wp_event (k x) ?E t) \<le> ?R out"
-      proof (cases out)
-        case None
-        then show ?thesis
-          unfolding hash_relation_hit_event_def by simp
-      next
-        case (Some xt)
-        then obtain x t where xt: "xt = (x, t)"
-          by (cases xt) simp
-        have m_out: "Some (x, t) \<in> set_dist (execute m s)"
-          using support Some xt by simp
-        have ext_st: "s \<le> t"
-          using m_ext m_out unfolding hash_extension_preserving_def by blast
-        have step:
-          "wp_event (k x) ?E t \<le>
-            (if hash_relation_hit R s t then 1
-             else wp_event (k x) (hash_relation_hit_event R t) t)"
-          by (rule hash_relation_hit_event_step_bound
-              [OF ext_st k_ext[OF m_out]])
-        show ?thesis
-          using Some xt step
-          unfolding hash_relation_hit_event_def
-          by (cases "hash_relation_hit R s t") simp_all
-      qed
-    qed
-    then show ?thesis unfolding exact .
-  qed
-  have head_bound:
-    "wp_event m ?E s \<le> hash_relation_budget_value b q"
-    using m_budget unfolding hash_relation_budget_def by blast
-  have tail_bound:
-    "wp m ?Tail s \<le> hash_relation_budget_value b r"
-  proof (rule wp_le_const_on_support)
-    fix out
-    assume support: "out \<in> set_dist (execute m s)"
-    show "?Tail out \<le> hash_relation_budget_value b r"
-    proof (cases out)
-      case None
-      then show ?thesis
-        unfolding hash_relation_budget_value_def by simp
-    next
-      case (Some xt)
-      then obtain x t where xt: "xt = (x, t)"
-        by (cases xt) simp
-      have m_out: "Some (x, t) \<in> set_dist (execute m s)"
-        using support Some xt by simp
-      have tail:
-        "wp_event (k x) (hash_relation_hit_event R t) t \<le>
-          hash_relation_budget_value b r"
-        using k_budget[OF m_out] unfolding hash_relation_budget_def
-        by blast
-      show ?thesis using Some xt tail by simp
-    qed
-  qed
-  have "wp_event (m \<bind> k) ?E s \<le> wp m ?R s"
-    by (rule split)
-  also have "... = wp_event m ?E s + wp m ?Tail s"
-    unfolding wp_event_def wp_def dist_expect_def
-    by (simp add: sum.distrib algebra_simps
-        hash_relation_hit_event_def)
-  also have "... \<le>
-      hash_relation_budget_value b q + hash_relation_budget_value b r"
-    by (intro add_mono head_bound tail_bound)
-  also have "... = hash_relation_budget_value b (q + r)"
-    by (rule hash_relation_budget_value_add)
-  finally show
-    "wp_event (m \<bind> k) (hash_relation_hit_event R s) s \<le>
-      hash_relation_budget_value b (q + r)" .
-qed
-
-lemma hash_relation_program_bind:
-  assumes m: "hash_relation_program R b q m"
-    and k: "\<And>x. hash_relation_program R b r (k x)"
-  shows "hash_relation_program R b (q + r) (m \<bind> k)"
-  unfolding hash_relation_program_def
-proof
-  show "hash_extension_preserving (m \<bind> k)"
-    by (rule hash_extension_preserving_bind)
-      (use m k in \<open>simp_all add: hash_relation_program_def\<close>)
-  show "hash_relation_budget R b (q + r) (m \<bind> k)"
-    by (rule hash_relation_budget_bind)
-      (use m k in \<open>simp_all add: hash_relation_program_def\<close>)
-qed
-
-lemma hash_relation_program_bind_on_outcomes:
-  fixes m :: "('x, 'f protocol_channel) state_monad"
-    and k :: "'x \<Rightarrow> ('y, 'f protocol_channel) state_monad"
-  assumes m: "hash_relation_program R b q m"
-    and k:
-      "\<And>s x t. Some (x, t) \<in> set_dist (execute m s) \<Longrightarrow>
-        hash_relation_program R b r (k x)"
-  shows "hash_relation_program R b (q + r) (m \<bind> k)"
-  unfolding hash_relation_program_def
-proof
-  show "hash_extension_preserving (m \<bind> k)"
-    by (rule hash_extension_preserving_bind_on_outcomes)
-      (use m k in \<open>simp_all add: hash_relation_program_def\<close>)
-  show "hash_relation_budget R b (q + r) (m \<bind> k)"
-    by (rule hash_relation_budget_bind_on_outcomes)
-      (use m k in \<open>simp_all add: hash_relation_program_def\<close>)
-qed
-
-lemma hash_relation_program_zero:
-  assumes preserving: "hash_map_preserving m"
-  shows "hash_relation_program R b 0 m"
-  unfolding hash_relation_program_def hash_relation_budget_def
-proof
-  show "hash_extension_preserving m"
-    by (rule hash_map_preserving_imp_hash_extension_preserving[OF preserving])
-  show "\<forall>s.
-      wp_event m (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b 0"
-  proof
-    fix s
-    have no_event_support:
-      "\<And>out. out \<in> set_dist (execute m s) \<Longrightarrow>
-        \<not> hash_relation_hit_event R s out"
-    proof -
-      fix out
-      assume support: "out \<in> set_dist (execute m s)"
-      show "\<not> hash_relation_hit_event R s out"
-      proof (cases out)
-        case None
-        then show ?thesis
-          unfolding hash_relation_hit_event_def by simp
-      next
-        case (Some xt)
-        then obtain x t where xt: "xt = (x, t)"
-          by (cases xt) simp
-        have same: "HashMap t = HashMap s"
-          using preserving support Some xt
-          unfolding hash_map_preserving_def by blast
-        show ?thesis
-          using same Some xt
-          unfolding hash_relation_hit_event_def hash_relation_hit_def
-          by auto
-      qed
-    qed
-    have no_event:
-      "\<And>out. out \<in> dom (dist (execute m s)) \<Longrightarrow>
-        \<not> hash_relation_hit_event R s out"
-      using no_event_support unfolding set_dist_def by blast
-    have "wp_event m (hash_relation_hit_event R s) s = 0"
-      unfolding wp_event_def wp_def dist_expect_def
-      by (intro sum.neutral) (simp add: no_event)
-    then show
-      "wp_event m (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b 0"
-      unfolding hash_relation_budget_value_def by simp
-  qed
-qed
-
-lemma hash_relation_program_hash:
-  assumes fibers: "\<And>x. card {y. R x y} \<le> b"
-  shows
-    "hash_relation_program R b 1
-      (hash x :: ('f, 'f protocol_channel) state_monad)"
-  unfolding hash_relation_program_def hash_relation_budget_def
-proof
-  show "hash_extension_preserving
-      (hash x :: ('f, 'f protocol_channel) state_monad)"
-    by (rule hash_extension_preserving_hash)
-  show "\<forall>s.
-      wp_event (hash x) (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b 1"
-  proof
-    fix s :: "'f protocol_channel"
-    have
-      "wp_event (hash x) (hash_relation_hit_event R s) s \<le>
-        nnreal (card {y. R x y}) / nnreal size"
-      unfolding wp_hash_relation_hit by simp
-    also have "... \<le> nnreal b / nnreal size"
-      by (rule nnreal_nat_divide_right_mono)
-        (rule fibers)
-    also have "... = hash_relation_budget_value b 1"
-      unfolding hash_relation_budget_value_def by simp
-    finally show
-      "wp_event (hash x) (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b 1" .
-  qed
-qed
-
-lemma hash_relation_program_mono:
-  assumes qr: "q \<le> r"
-    and program: "hash_relation_program R b q m"
-  shows "hash_relation_program R b r m"
-  unfolding hash_relation_program_def hash_relation_budget_def
-proof
-  show "hash_extension_preserving m"
-    using program unfolding hash_relation_program_def by simp
-  show "\<forall>s.
-      wp_event m (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b r"
-  proof
-    fix s
-    have
-      "wp_event m (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b q"
-      using program
-      unfolding hash_relation_program_def hash_relation_budget_def by blast
-    also have "... \<le> hash_relation_budget_value b r"
-      by (rule hash_relation_budget_value_mono[OF qr])
-    finally show
-      "wp_event m (hash_relation_hit_event R s) s \<le>
-        hash_relation_budget_value b r" .
-  qed
-qed
-
-lemma controlled_ro_program_relation:
-  assumes controlled: "controlled_ro_program q m"
-    and fibers: "\<And>x. card {y. R x y} \<le> b"
+    and n :: "('y, 'f protocol_channel) state_monad"
+    and project :: "'x \<Rightarrow> 'y"
+  assumes projection:
+      "m \<bind> (\<lambda>x. return (project x)) = n"
+    and program: "hash_relation_program R b q n"
   shows "hash_relation_program R b q m"
-  using controlled
-proof (induction rule: controlled_ro_program.induct)
-  case (Return x)
-  show ?case
-    by (rule hash_relation_program_zero)
-      (rule hash_map_preserving_return)
-next
-  case Fail
-  show ?case
-    by (rule hash_relation_program_zero)
-      (rule hash_map_preserving_throw)
-next
-  case (Sample d)
-  show ?case
-    by (rule hash_relation_program_zero)
-      (rule hash_map_preserving_state_independent_sample)
-next
-  case (Query q k x)
-  have tail: "\<And>y. hash_relation_program R b q (k y)"
-    using Query.IH fibers by blast
-  have "hash_relation_program R b (1 + q)
-      ((hash x :: ('f, 'f protocol_channel) state_monad) \<bind> k)"
-    by (rule hash_relation_program_bind)
-      (rule hash_relation_program_hash[OF fibers], rule tail)
-  then show ?case by simp
-next
-  case (Bind q m r k)
-  have tail: "\<And>x. hash_relation_program R b r (k x)"
-    using Bind.IH(2) by blast
-  show ?case
-    by (rule hash_relation_program_bind[OF Bind.IH(1) tail])
-next
-  case (Weaken q m r)
-  show ?case
-    by (rule hash_relation_program_mono[OF Weaken.hyps(2)
-          Weaken.IH])
-qed
-
-theorem controlled_ro_program_relation_bound:
-  assumes controlled: "controlled_ro_program q m"
-    and fibers: "\<And>x. card {y. R x y} \<le> b"
-  shows
-    "wp_event m (hash_relation_hit_event R s) s \<le>
-      nnreal (q * b) / nnreal size"
 proof -
-  have program: "hash_relation_program R b q m"
-    by (rule controlled_ro_program_relation[OF controlled fibers])
-  have budget: "hash_relation_budget R b q m"
-    using program unfolding hash_relation_program_def by simp
-  show ?thesis
-    using budget unfolding hash_relation_budget_def
-      hash_relation_budget_value_def by blast
+  have extension: "hash_extension_preserving m"
+    using program unfolding hash_relation_program_def
+    by (blast intro: hash_extension_preserving_of_projection[OF projection])
+  have event: "wp_event n (hash_relation_hit_event R s) s =
+      wp_event m (hash_relation_hit_event R s) s" for s
+    by (simp only: hash_relation_hit_event_as_state_event
+      wp_event_state_projection[OF projection])
+  show ?thesis using program extension
+    unfolding hash_relation_program_def hash_relation_budget_def event by blast
 qed
 
 end

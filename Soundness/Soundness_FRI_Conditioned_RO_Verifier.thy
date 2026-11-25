@@ -1,7 +1,12 @@
+(*  Title:      Soundness_FRI_Conditioned_RO_Verifier.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_RO_Verifier
   imports
-    Stark.Soundness_FRI_Conditioned_RO_Prequery
-    Stark.Soundness_FRI_First_Root_RO_Security_Query_Bound
+  "Stark.Soundness_FRI_Conditioned_RO_Prequery"
 begin
 
 type_synonym 'f fri_ro_prefix_item =

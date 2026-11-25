@@ -1,17 +1,14 @@
+(*  Title:      Soundness_FRI_Correlated_Agreement_Challenge_Relations.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Correlated_Agreement_Challenge_Relations
   imports
-    Soundness_FRI_Correlated_Agreement_Parameter_Gate
-    Soundness_FRI_Conditioned_Challenge_Relation
+  "Stark.FRI_Challenge_Prefix_Facts" "Stark.Soundness_FRI_Correlated_Agreement_Parameter_Gate"
+  "Stark.Controlled_RO_State_Relation"
 begin
-
-section \<open>Evolving correlated-agreement challenge targets\<close>
-text \<open>
-  These auxiliary targets use the existing conceptual tables and absorbed
-  prefixes. Challenge-key insertion leaves them unchanged; other inserts can
-  activate old keys only through the existing drift targets. Collision and
-  initial-target complements remain internal event conditions, not new locale or
-  public premises.
-\<close>
 
 context soundness
 begin
@@ -87,9 +84,6 @@ lemma mca_conditioned_trace_fri_bad_challenge_relationD:
   unfolding mca_conditioned_trace_fri_bad_challenge_relation_def Let_def
   by blast
 
-
-
-
 lemma mca_conditioned_trace_fri_bad_challenge_relation_fresh_update_pullback:
   assumes fresh: "fmlookup M x = None"
     and key_neq: "k \<noteq> x"
@@ -128,94 +122,19 @@ proof -
     then show ?thesis
       by (rule trace_fri_challenge_lookup_state_value)
   qed
-  have chain_old:
-      "ro_absorb_lookup_chain (channel_for_hash_map M)
-        (PState adversary_initial_state)
-        (fr # take (Suc j) roots) final"
-    by (rule
-      ro_absorb_lookup_chain_conditioned_fri_fresh_update_pullback[
-        OF fresh chain_new _ no_target])
-      (use final_target in simp)
-  have ext:
-      "channel_for_hash_map M \<le>
-        channel_for_hash_map (fmupd x y M)"
-    by (rule channel_for_hash_map_fresh_update_extends[OF fresh])
-  have clean_old:
-      "\<not> hash_map_output_collision (channel_for_hash_map M)"
-  proof
-    assume collision_old:
-      "hash_map_output_collision (channel_for_hash_map M)"
-    have
-      "hash_map_output_collision
-        (channel_for_hash_map (fmupd x y M))"
-      by (rule hash_map_output_collision_mono[OF collision_old ext])
-    then show False using clean_new by contradiction
-  qed
-  have no_initial_old:
-      "PState adversary_initial_state \<notin>
-        hash_map_output_values (channel_for_hash_map M)"
-  proof
-    assume initial_old:
-      "PState adversary_initial_state \<in>
-        hash_map_output_values (channel_for_hash_map M)"
-    from initial_old obtain q where q_lookup0:
-      "fmlookup (HashMap (channel_for_hash_map M)) q =
-        Some (PState adversary_initial_state)"
-      unfolding hash_map_output_values_def by blast
-    have q_lookup:
-        "fmlookup M q = Some (PState adversary_initial_state)"
-      using q_lookup0 unfolding channel_for_hash_map_def by simp
-    have q_lookup_new:
-        "fmlookup (fmupd x y M) q =
-          Some (PState adversary_initial_state)"
-      using q_lookup fresh by (cases "q = x") simp_all
-    have
-      "PState adversary_initial_state \<in>
-        hash_map_output_values (channel_for_hash_map (fmupd x y M))"
-    proof (rule hash_map_output_valuesI)
-      show
-        "fmlookup
-          (HashMap (channel_for_hash_map (fmupd x y M))) q =
-          Some (PState adversary_initial_state)"
-        using q_lookup_new unfolding channel_for_hash_map_def by simp
-    qed
-    then show False using no_initial_new by contradiction
-  qed
-  have messages_target:
-      "set (fr # take (Suc j) roots) \<subseteq>
-        transcript_absorb_message_values M"
-    by (rule ro_absorb_lookup_chain_messages_subset[OF chain_old])
-  have root_in_take:
-      "take (Suc j) roots ! j \<in> set (take (Suc j) roots)"
-    by (rule nth_mem) (use j_bound in simp)
-  have root_in_messages:
-      "roots ! j \<in> set (fr # take (Suc j) roots)"
-    using root_in_take j_bound by simp
-  have root_target:
-      "roots ! j \<in> transcript_absorb_message_values M"
-    by (rule set_mp[OF messages_target root_in_messages])
-  have old_no_target:
-      "y \<notin> first_root_relation_drift_targets M x"
-    using no_target
-    unfolding conditioned_fri_relation_drift_targets_def by blast
-  have table_eq:
-      "conceptual_table (channel_for_hash_map (fmupd x y M))
-          (roots ! j) (length (fri_canonical_domain_at j)) =
-        conceptual_table (channel_for_hash_map M)
-          (roots ! j) (length (fri_canonical_domain_at j))"
-    by (rule conceptual_table_fresh_update[
-      OF fresh root_target old_no_target])
-  have family_eq:
-      "fri_mca_online_bad_challenges (clength - 1) (fri_mca_quarter_radii j) j
-          (channel_for_hash_map (fmupd x y M)) (roots ! j) =
-        fri_mca_online_bad_challenges (clength - 1) (fri_mca_quarter_radii j) j
-          (channel_for_hash_map M) (roots ! j)"
-    unfolding fri_mca_online_bad_challenges_def
-    using table_eq by simp
+  have root_in_messages: "roots ! j \<in> set (fr # take (Suc j) roots)"
+    using nth_mem[of j "take (Suc j) roots"] j_bound
+    by simp
+  have final_in_union: "final\<in>trace_fri_challenge_state_values M \<union>
+    composition_fri_challenge_state_values M" using final_target by simp
+  note prefix = conditioned_fri_certificate_prefix_transport[
+    OF fresh clean_new no_initial_new chain_new final_in_union root_in_messages no_target]
+  note clean_old = prefix(1) and no_initial_old = prefix(2) and chain_old = prefix(3)
+    and table_eq = prefix(4)[where len="length(fri_canonical_domain_at j)"]
   have z_bad_old:
       "z \<in> fri_mca_online_bad_challenges (clength - 1) (fri_mca_quarter_radii j) j
         (channel_for_hash_map M) (roots ! j)"
-    using z_bad_new family_eq by simp
+    using z_bad_new table_eq unfolding fri_mca_online_bad_challenges_def by simp
   show ?thesis
     unfolding mca_conditioned_trace_fri_bad_challenge_relation_def Let_def
     using clean_old no_initial_old roots_len j_bound chain_old
@@ -223,76 +142,15 @@ proof -
     by blast
 qed
 
-
-
 lemma mca_conditioned_trace_fri_bad_challenge_relation_drift_activation_imp_target:
   assumes fresh: "fmlookup M x = None"
     and drift:
       "hash_state_relation_drift_activation
         (mca_conditioned_trace_fri_bad_challenge_relation) M x y"
   shows "y \<in> conditioned_fri_relation_drift_targets M x"
-proof (rule ccontr)
-  assume no_target: "y \<notin> conditioned_fri_relation_drift_targets M x"
-  from drift obtain k z where
-    key_neq: "k \<noteq> x"
-    and active_new:
-      "hash_state_relation_active
-        (mca_conditioned_trace_fri_bad_challenge_relation)
-        (fmupd x y M) k z"
-    and inactive_old:
-      "\<not> hash_state_relation_active
-        (mca_conditioned_trace_fri_bad_challenge_relation) M k z"
-    unfolding hash_state_relation_drift_activation_def by blast
-  have lookup_new: "fmlookup (fmupd x y M) k = Some z"
-    and rel_new:
-      "mca_conditioned_trace_fri_bad_challenge_relation
-        (fmupd x y M) k z"
-    using active_new
-    unfolding hash_state_relation_active_def
-    by blast+
-  have rel_old:
-      "mca_conditioned_trace_fri_bad_challenge_relation M k z"
-    by (rule
-      mca_conditioned_trace_fri_bad_challenge_relation_fresh_update_pullback[
-        OF fresh key_neq lookup_new rel_new no_target])
-  have lookup_old: "fmlookup M k = Some z"
-    using lookup_new key_neq by simp
-  have
-      "hash_state_relation_active
-        (mca_conditioned_trace_fri_bad_challenge_relation) M k z"
-    unfolding hash_state_relation_active_def
-    using lookup_old rel_old by simp
-  then show False using inactive_old by contradiction
-qed
-
-lemma mca_conditioned_trace_fri_bad_challenge_relation_drift_fiber_card_bound:
-  assumes fresh: "fmlookup M x = None"
-  shows
-    "card {y.
-      hash_state_relation_drift_activation
-        (mca_conditioned_trace_fri_bad_challenge_relation) M x y}
-      \<le> 7 * card (fmdom' M) + 2"
-proof -
-  have subset:
-      "{y.
-        hash_state_relation_drift_activation
-          (mca_conditioned_trace_fri_bad_challenge_relation) M x y}
-        \<subseteq> conditioned_fri_relation_drift_targets M x"
-    using
-      mca_conditioned_trace_fri_bad_challenge_relation_drift_activation_imp_target[
-        OF fresh]
-    by blast
-  have
-      "card {y.
-        hash_state_relation_drift_activation
-          (mca_conditioned_trace_fri_bad_challenge_relation) M x y}
-        \<le> card (conditioned_fri_relation_drift_targets M x)"
-    by (rule card_mono[
-      OF finite_conditioned_fri_relation_drift_targets subset])
-  also have "... \<le> 7 * card (fmdom' M) + 2"
-    by (rule card_conditioned_fri_relation_drift_targets_le)
-  finally show ?thesis .
-qed
+  unfolding hash_relation_drift_fmap
+  by (rule fmap_drift_target_from_pullback[OF _ drift[unfolded hash_relation_drift_fmap]])
+    (rule mca_conditioned_trace_fri_bad_challenge_relation_fresh_update_pullback[OF fresh]; assumption)
 
 definition mca_conditioned_composition_fri_bad_challenge_relation
   :: "(('f protocol_hash_input, 'f) fmap) \<Rightarrow>
@@ -338,8 +196,6 @@ lemma mca_conditioned_composition_fri_bad_challenge_relationD:
     Let_def
   by blast
 
-
-
 lemma
   mca_conditioned_composition_fri_bad_challenge_relation_fresh_update_pullback:
   assumes fresh: "fmlookup M x = None"
@@ -384,98 +240,19 @@ proof -
     then show ?thesis
       by (rule composition_fri_challenge_lookup_state_value)
   qed
-  have chain_old:
-      "ro_absorb_lookup_chain (channel_for_hash_map M)
-        (PState adversary_initial_state)
-        (composition_fri_challenge_prefix_messages
-          fr trace_roots trace_final as dg roots j) final"
-    by (rule
-      ro_absorb_lookup_chain_conditioned_fri_fresh_update_pullback[
-        OF fresh chain_new _ no_target])
-      (use final_target in simp)
-  have ext:
-      "channel_for_hash_map M \<le>
-        channel_for_hash_map (fmupd x y M)"
-    by (rule channel_for_hash_map_fresh_update_extends[OF fresh])
-  have clean_old:
-      "\<not> hash_map_output_collision (channel_for_hash_map M)"
-  proof
-    assume collision_old:
-      "hash_map_output_collision (channel_for_hash_map M)"
-    have
-      "hash_map_output_collision
-        (channel_for_hash_map (fmupd x y M))"
-      by (rule hash_map_output_collision_mono[OF collision_old ext])
-    then show False using clean_new by contradiction
-  qed
-  have no_initial_old:
-      "PState adversary_initial_state \<notin>
-        hash_map_output_values (channel_for_hash_map M)"
-  proof
-    assume initial_old:
-      "PState adversary_initial_state \<in>
-        hash_map_output_values (channel_for_hash_map M)"
-    from initial_old obtain q where q_lookup0:
-      "fmlookup (HashMap (channel_for_hash_map M)) q =
-        Some (PState adversary_initial_state)"
-      unfolding hash_map_output_values_def by blast
-    have q_lookup:
-        "fmlookup M q = Some (PState adversary_initial_state)"
-      using q_lookup0 unfolding channel_for_hash_map_def by simp
-    have q_lookup_new:
-        "fmlookup (fmupd x y M) q =
-          Some (PState adversary_initial_state)"
-      using q_lookup fresh by (cases "q = x") simp_all
-    have
-      "PState adversary_initial_state \<in>
-        hash_map_output_values (channel_for_hash_map (fmupd x y M))"
-    proof (rule hash_map_output_valuesI)
-      show
-        "fmlookup
-          (HashMap (channel_for_hash_map (fmupd x y M))) q =
-          Some (PState adversary_initial_state)"
-        using q_lookup_new unfolding channel_for_hash_map_def by simp
-    qed
-    then show False using no_initial_new by contradiction
-  qed
-  have messages_target:
-      "set (composition_fri_challenge_prefix_messages
-        fr trace_roots trace_final as dg roots j)
-        \<subseteq> transcript_absorb_message_values M"
-    by (rule ro_absorb_lookup_chain_messages_subset[OF chain_old])
-  have root_in_take:
-      "take (Suc j) roots ! j \<in> set (take (Suc j) roots)"
-    by (rule nth_mem) (use j_bound in simp)
-  have root_in_messages:
-      "roots ! j \<in> set (composition_fri_challenge_prefix_messages
-        fr trace_roots trace_final as dg roots j)"
-    using root_in_take j_bound
+  have root_in_messages: "roots ! j \<in> set (composition_fri_challenge_prefix_messages fr trace_roots trace_final as dg roots j)"
+    using nth_mem[of j "take (Suc j) roots"] j_bound
     unfolding composition_fri_challenge_prefix_messages_def by simp
-  have root_target:
-      "roots ! j \<in> transcript_absorb_message_values M"
-    by (rule set_mp[OF messages_target root_in_messages])
-  have old_no_target:
-      "y \<notin> first_root_relation_drift_targets M x"
-    using no_target
-    unfolding conditioned_fri_relation_drift_targets_def by blast
-  have table_eq:
-      "conceptual_table (channel_for_hash_map (fmupd x y M))
-          (roots ! j) (length (fri_canonical_domain_at j)) =
-        conceptual_table (channel_for_hash_map M)
-          (roots ! j) (length (fri_canonical_domain_at j))"
-    by (rule conceptual_table_fresh_update[
-      OF fresh root_target old_no_target])
-  have family_eq:
-      "fri_mca_online_bad_challenges (to_nat dg) (fri_mca_quarter_radii j) j
-          (channel_for_hash_map (fmupd x y M)) (roots ! j) =
-        fri_mca_online_bad_challenges (to_nat dg) (fri_mca_quarter_radii j) j
-          (channel_for_hash_map M) (roots ! j)"
-    unfolding fri_mca_online_bad_challenges_def
-    using table_eq by simp
+  have final_in_union: "final\<in>trace_fri_challenge_state_values M \<union>
+    composition_fri_challenge_state_values M" using final_target by simp
+  note prefix = conditioned_fri_certificate_prefix_transport[
+    OF fresh clean_new no_initial_new chain_new final_in_union root_in_messages no_target]
+  note clean_old = prefix(1) and no_initial_old = prefix(2) and chain_old = prefix(3)
+    and table_eq = prefix(4)[where len="length(fri_canonical_domain_at j)"]
   have z_bad_old:
       "z \<in> fri_mca_online_bad_challenges (to_nat dg) (fri_mca_quarter_radii j) j
         (channel_for_hash_map M) (roots ! j)"
-    using z_bad_new family_eq by simp
+    using z_bad_new table_eq unfolding fri_mca_online_bad_challenges_def by simp
   show ?thesis
     unfolding
       mca_conditioned_composition_fri_bad_challenge_relation_def Let_def
@@ -483,7 +260,6 @@ proof -
       roots_len j_bound chain_old k_eq z_bad_old
     by blast
 qed
-
 
 lemma
   mca_conditioned_composition_fri_bad_challenge_relation_drift_activation_imp_target:
@@ -493,71 +269,10 @@ lemma
         (mca_conditioned_composition_fri_bad_challenge_relation)
         M x y"
   shows "y \<in> conditioned_fri_relation_drift_targets M x"
-proof (rule ccontr)
-  assume no_target: "y \<notin> conditioned_fri_relation_drift_targets M x"
-  from drift obtain k z where
-    key_neq: "k \<noteq> x"
-    and active_new:
-      "hash_state_relation_active
-        (mca_conditioned_composition_fri_bad_challenge_relation)
-        (fmupd x y M) k z"
-    and inactive_old:
-      "\<not> hash_state_relation_active
-        (mca_conditioned_composition_fri_bad_challenge_relation) M k z"
-    unfolding hash_state_relation_drift_activation_def by blast
-  have lookup_new: "fmlookup (fmupd x y M) k = Some z"
-    and rel_new:
-      "mca_conditioned_composition_fri_bad_challenge_relation
-        (fmupd x y M) k z"
-    using active_new
-    unfolding hash_state_relation_active_def
-    by blast+
-  have rel_old:
-      "mca_conditioned_composition_fri_bad_challenge_relation M k z"
-    by (rule
-      mca_conditioned_composition_fri_bad_challenge_relation_fresh_update_pullback[
-        OF fresh key_neq lookup_new rel_new no_target])
-  have lookup_old: "fmlookup M k = Some z"
-    using lookup_new key_neq by simp
-  have
-      "hash_state_relation_active
-        (mca_conditioned_composition_fri_bad_challenge_relation) M k z"
-    unfolding hash_state_relation_active_def
-    using lookup_old rel_old by simp
-  then show False using inactive_old by contradiction
-qed
-
-lemma mca_conditioned_composition_fri_bad_challenge_relation_drift_fiber_card_bound:
-  assumes fresh: "fmlookup M x = None"
-  shows
-    "card {y.
-      hash_state_relation_drift_activation
-        (mca_conditioned_composition_fri_bad_challenge_relation)
-        M x y}
-      \<le> 7 * card (fmdom' M) + 2"
-proof -
-  have subset:
-      "{y.
-        hash_state_relation_drift_activation
-          (mca_conditioned_composition_fri_bad_challenge_relation)
-          M x y}
-        \<subseteq> conditioned_fri_relation_drift_targets M x"
-    using
-      mca_conditioned_composition_fri_bad_challenge_relation_drift_activation_imp_target[
-        OF fresh]
-    by blast
-  have
-      "card {y.
-        hash_state_relation_drift_activation
-          (mca_conditioned_composition_fri_bad_challenge_relation)
-          M x y}
-        \<le> card (conditioned_fri_relation_drift_targets M x)"
-    by (rule card_mono[
-      OF finite_conditioned_fri_relation_drift_targets subset])
-  also have "... \<le> 7 * card (fmdom' M) + 2"
-    by (rule card_conditioned_fri_relation_drift_targets_le)
-  finally show ?thesis .
-qed
+  unfolding hash_relation_drift_fmap
+  by (rule fmap_drift_target_from_pullback[OF _ drift[unfolded hash_relation_drift_fmap]])
+    (rule mca_conditioned_composition_fri_bad_challenge_relation_fresh_update_pullback[OF fresh]; assumption)
 
 end
+
 end

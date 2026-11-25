@@ -1,164 +1,121 @@
-(*  Title:      Stark/Soundness_FRI_First_Root_RO_Authenticated_Openings.thy
+(*  Title:      Soundness_FRI_First_Root_RO_Authenticated_Openings.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Soundness_FRI_First_Root_RO_Authenticated_Openings
-  imports Soundness_FRI_First_Root_RO_Security_Query_Bound
+  imports
+  "Stark.Soundness_FRI_Prechallenge_Conceptual_Witness" "Stark.Soundness_Merkle_Prefix_Target" "Stark.Staged_Security_Experiment_RO_Query_Round_Replay" "Stark.Soundness_FRI_Zero_Round_Target" "Stark.Supported_Iteration_Evidence"
 begin
 
-text \<open>
-  Exact partial-opening evidence for the domain-separated absorbing verifier.
-  Successful RO query rounds authenticate the trace root and the first trace-FRI
-  root at the same actual sampled index.  The final lift uses only prefix-fixed
-  conceptual tables and charges later disagreement to a first-fresh Merkle
-  target.
-\<close>
+setup \<open>Sign.root_path #> Sign.add_path "Soundness_FRI_Weighted_Query_Routing"\<close>
 
 context soundness
 begin
 
-lemma ro_query_decommitment_step_authenticated_opening:
+lemma serial_ro_opening:
   fixes s t :: "'f protocol_channel"
-  assumes idx_bound: "idx < scale * clength"
-    and outcome:
-      "Some (qh, t) \<in> set_dist (execute (ro_query_decommitment_step rt idx) s)"
-  obtains path opn where
-    "opn =
-      \<lparr>opening_root = rt,
-       opening_length = scale * clength,
-       opening_index = idx,
-       opening_value = qh,
-       opening_path = path\<rparr>"
-    "authenticated_opening_in t opn"
+  assumes idx: "i < scale * clength"
+    and outcome: "Some (v,t) \<in> set_pmf ((ro_query_decommitment_step rt i) s)"
+  obtains path where
+    "PTranscript s = (v # path) @ PTranscript t"
+    "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=scale*clength, opening_index=i,
+        opening_value=v, opening_path=path\<rparr>"
 proof -
-  let ?len = "scale * clength"
-  from outcome obtain s1 path s2 ap s3 s4 where
-    read_qh:
-      "Some (qh, s1) \<in> set_dist (execute protocol_absorb_read s)"
-    and read_path:
-      "Some (path, s2) \<in>
-        set_dist (execute (ntimes protocol_absorb_read (floor_log ?len)) s1)"
-    and check:
-      "Some (ap, s3) \<in>
-        set_dist (execute (check_authentication_path ?len idx qh path) s2)"
-    and assert_ap:
-      "Some ((), s4) \<in> set_dist (execute (assert (ap = rt)) s3)"
-    and ret:
-      "Some (qh, t) \<in> set_dist (execute (return qh) s4)"
-    unfolding ro_query_decommitment_step_def
-    by (auto simp: Let_def elim!: set_dist_bindE)
-  have path_len: "length path = floor_log ?len"
-    using ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF read_path]
-    by blast
-  have ap_eq: "ap = rt"
-    using assert_ap unfolding assert_def
-    by (cases "ap = rt") (auto simp: throw_no_outcome)
-  have s4_eq: "s4 = s3"
-    using assert_ap ap_eq unfolding assert_def by simp
-  have t_eq: "t = s3"
-    using ret s4_eq by simp
-  have bound: "merkle_path_bound rt ?len idx qh path t"
-  proof -
-    have "merkle_path_bound ap ?len idx qh path s3"
-      by (rule check_authentication_path_outcome_bound[OF check])
-    then show ?thesis
-      using ap_eq t_eq by simp
-  qed
-  let ?opn =
-    "\<lparr>opening_root = rt,
-      opening_length = ?len,
-      opening_index = idx,
-      opening_value = qh,
-      opening_path = path\<rparr>"
-  have auth: "authenticated_opening_in t ?opn"
-    unfolding authenticated_opening_in_def
-    using idx_bound path_len bound by simp
-  show ?thesis
-    by (rule that[of ?opn path]) (use auth in simp_all)
+  from ro_query_decommitment_step_successE[OF outcome]
+  obtain path s1 s2 where
+    read_value: "Some (v,s1) \<in> set_pmf (protocol_absorb_read s)"
+    and read_path: "Some (path,s2) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log (scale * clength))) s1)"
+    and check: "Some (rt,t) \<in> set_pmf
+      ((check_authentication_path (scale * clength) i v path) s2)" .
+  note reads = protocol_absorb_read_path_evidence[OF read_value read_path]
+  have transcript: "PTranscript s = (v # path) @ PTranscript t"
+    using reads(2) check_authentication_path_preserves_channel(2)[OF check] by simp
+  have bound: "merkle_path_bound rt (scale * clength) i v path t"
+    by (rule check_authentication_path_outcome_bound[OF check])
+  have auth: "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=scale*clength, opening_index=i,
+        opening_value=v, opening_path=path\<rparr>"
+    unfolding authenticated_opening_in_def using idx reads(1) bound by simp
+  show thesis by (rule that[OF transcript auth])
 qed
+
+definition serial_openings :: "'f authenticated_opening list \<Rightarrow> 'f list" where
+  "serial_openings ops = List.concat (map (\<lambda>op. opening_value op # opening_path op) ops)"
+
+lemma serial_ro_openings:
+  fixes s t :: "'f protocol_channel"
+  assumes outcome: "Some (vs,t) \<in> set_pmf ((mmap (map (ro_query_decommitment_step rt) idxs)) s)"
+    and bounds: "\<And>i. i \<in> set idxs \<Longrightarrow> i < scale*clength"
+  shows "\<exists>ops. map opening_value ops = vs \<and> map opening_index ops = idxs \<and>
+    partial_authenticated_table rt (scale*clength) ops t \<and>
+    PTranscript s = serial_openings ops @ PTranscript t"
+  using outcome bounds
+proof (induction idxs arbitrary: s t vs)
+  case Nil
+  then show ?case by (auto simp: serial_openings_def partial_authenticated_table_def)
+next
+  case (Cons i idxs)
+  obtain v vs' s1 where head: "Some (v,s1) \<in> set_pmf ((ro_query_decommitment_step rt i) s)"
+    and tail: "Some (vs',t) \<in> set_pmf ((mmap (map (ro_query_decommitment_step rt) idxs)) s1)"
+    and vs: "vs=v#vs'"
+    using Cons.prems by (auto elim!: set_pmf_bindE)
+  have i: "i<scale*clength" using Cons.prems(2) by simp
+  obtain path where tr: "PTranscript s = (v#path) @ PTranscript s1"
+    and auth: "authenticated_opening_in s1
+      \<lparr>opening_root=rt, opening_length=scale*clength, opening_index=i,
+        opening_value=v, opening_path=path\<rparr>"
+    by (rule serial_ro_opening[OF i head])
+  obtain ops where vals: "map opening_value ops = vs'"
+    and inds: "map opening_index ops = idxs"
+    and table: "partial_authenticated_table rt (scale*clength) ops t"
+    and tr_tail: "PTranscript s1 = serial_openings ops @ PTranscript t"
+    using Cons.IH[OF tail] Cons.prems(2) by auto
+  have ext: "s1\<le>t"
+    using mmap_ro_query_decommitment_steps_outcome_with_lookup_chain[OF tail] by blast
+  have auth_t: "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=scale*clength, opening_index=i,
+        opening_value=v, opening_path=path\<rparr>"
+    by (rule authenticated_opening_in_mono[OF auth ext])
+  let ?op = "\<lparr>opening_root=rt, opening_length=scale*clength, opening_index=i,
+        opening_value=v, opening_path=path\<rparr>"
+  show ?case
+    by (rule exI[of _ "?op#ops"])
+      (use vals inds table tr tr_tail auth_t vs in
+        \<open>auto simp: partial_authenticated_table_def serial_openings_def\<close>)
+qed
+
+end
+
+setup \<open>Sign.root_path #> Sign.add_path "Soundness_FRI_First_Root_RO_Authenticated_Openings"\<close>
+
+context soundness
+begin
 
 lemma ro_mmap_query_decommitment_steps_authenticated_openings:
   fixes s t :: "'f protocol_channel"
   assumes idxs_bound: "\<And>idx. idx \<in> set idxs \<Longrightarrow> idx < scale * clength"
     and outcome:
       "Some (leaves, t) \<in>
-        set_dist
-          (execute (mmap (map (ro_query_decommitment_step rt) idxs)) s)"
+        set_pmf
+          ((mmap (map (ro_query_decommitment_step rt) idxs)) s)"
   shows
     "\<exists>openings.
       length openings = length idxs \<and>
       map opening_value openings = leaves \<and>
       map opening_index openings = idxs \<and>
       partial_authenticated_table rt (scale * clength) openings t"
-  using outcome idxs_bound
-proof (induction idxs arbitrary: s leaves t)
-  case Nil
-  then have "leaves = []" and "t = s"
-    by simp_all
-  moreover have
-    "partial_authenticated_table rt (scale * clength) [] t"
-    unfolding partial_authenticated_table_def by simp
-  ultimately show ?case
-    by (intro exI[of _ "[]"]) simp
-next
-  case (Cons idx idxs)
-  from Cons.prems obtain leaf leaves' s1 where
-    head:
-      "Some (leaf, s1) \<in>
-        set_dist (execute (ro_query_decommitment_step rt idx) s)"
-    and tail:
-      "Some (leaves', t) \<in>
-        set_dist
-          (execute (mmap (map (ro_query_decommitment_step rt) idxs)) s1)"
-    and leaves_eq: "leaves = leaf # leaves'"
-    by (auto elim!: set_dist_bindE)
-  have idx_bound: "idx < scale * clength"
-    by (rule Cons.prems(2)) simp
-  from ro_query_decommitment_step_authenticated_opening[OF idx_bound head]
-  obtain path opn where
-    opn_eq:
-      "opn =
-        \<lparr>opening_root = rt,
-         opening_length = scale * clength,
-         opening_index = idx,
-         opening_value = leaf,
-         opening_path = path\<rparr>"
-    and opn_auth_s1: "authenticated_opening_in s1 opn"
-    by blast
-  have tail_bound:
-    "\<And>j. j \<in> set idxs \<Longrightarrow> j < scale * clength"
-    by (rule Cons.prems(2)) simp
-  from Cons.IH[OF tail tail_bound]
-  obtain openings where
-    len_openings: "length openings = length idxs"
-    and values_openings: "map opening_value openings = leaves'"
-    and idx_openings: "map opening_index openings = idxs"
-    and table_tail:
-      "partial_authenticated_table rt (scale * clength) openings t"
-    by blast
-  have s1_t: "s1 \<le> t"
-    using mmap_ro_query_decommitment_steps_outcome_with_lookup_chain[OF tail]
-    by blast
-  have opn_auth_t: "authenticated_opening_in t opn"
-    by (rule authenticated_opening_in_mono[OF opn_auth_s1 s1_t])
-  let ?openings = "opn # openings"
-  have table_all:
-    "partial_authenticated_table rt (scale * clength) ?openings t"
-    using opn_auth_t table_tail opn_eq
-    unfolding partial_authenticated_table_def by simp
-  show ?case
-    using len_openings values_openings idx_openings leaves_eq opn_eq table_all
-    by (intro exI[of _ ?openings]) simp
-qed
+  using serial_ro_openings[OF outcome] idxs_bound by (metis length_map)
 
 lemma ro_check_decommit_on_query_authenticated_openings:
   fixes s t :: "'f protocol_channel"
   assumes idx_in: "idx \<in> query_sample_space"
     and outcome:
       "Some (leaves, t) \<in>
-        set_dist (execute (mmap (ro_check_decommit_on_query rt idx)) s)"
+        set_pmf ((mmap (ro_check_decommit_on_query rt idx)) s)"
   obtains openings where
     "length openings = length (powers_scaled idx)"
     "map opening_value openings = leaves"
@@ -185,83 +142,89 @@ proof -
     by (rule that)
 qed
 
+lemma ro_fri_layer_opening_step_authenticated_phase:
+  fixes s t :: "'f protocol_channel"
+  assumes len_pos: "0 < len" and idx_bound: "idx < len"
+    and outcome: "Some (out,t) \<in> set_pmf
+      ((ro_fri_layer_opening_step (b,rt) (idx,x,len,pw)) s)"
+  obtains xp_path xn xn_path chunk where
+    "fri_layer_opening_chunk len x xp_path xn xn_path chunk"
+    "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=len, opening_index=idx,
+        opening_value=x, opening_path=xp_path\<rparr>"
+    "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=len,
+        opening_index=(idx+len div 2) mod len,
+        opening_value=xn, opening_path=xn_path\<rparr>"
+    "PTranscript s=chunk @ PTranscript t"
+proof -
+  from ro_fri_layer_opening_step_successE[OF outcome]
+  obtain xp s1 xp_path s2 xn s3 xn_path s4 where
+    read_xp: "Some (xp,s1) \<in> set_pmf (protocol_absorb_read s)"
+    and read_xp_path: "Some (xp_path,s2) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log len)) s1)"
+    and read_xn: "Some (xn,s3) \<in> set_pmf (protocol_absorb_read s2)"
+    and read_xn_path: "Some (xn_path,s4) \<in> set_pmf
+      ((ntimes protocol_absorb_read (floor_log len)) s3)"
+    and finish: "Some (out,t) \<in> set_pmf
+      ((fri_layer_opening_finish b rt idx x len pw xp xp_path xn xn_path) s4)" .
+  note first = protocol_absorb_read_path_evidence[OF read_xp read_xp_path]
+  note second = protocol_absorb_read_path_evidence[OF read_xn read_xn_path]
+  note frame = fri_layer_opening_finish_frame[OF finish]
+  have sibling_bound: "(idx + len div 2) mod len < len"
+    using len_pos by simp
+  have xp_auth: "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=len, opening_index=idx,
+        opening_value=xp, opening_path=xp_path\<rparr>"
+    and xn_auth: "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=len,
+        opening_index=(idx+len div 2) mod len,
+        opening_value=xn, opening_path=xn_path\<rparr>"
+    using fri_layer_opening_finish_authenticated_openings[
+      OF idx_bound sibling_bound first(1) second(1) finish] by blast+
+  let ?chunk = "[x] @ xp_path @ [xn] @ xn_path"
+  have chunk: "fri_layer_opening_chunk len x xp_path xn xn_path ?chunk"
+    using first(1) second(1) unfolding fri_layer_opening_chunk_def by simp
+  have transcript: "PTranscript s = ?chunk @ PTranscript t"
+    using first(2) second(2) frame(1,5) by simp
+  show thesis by (rule that[OF chunk _ xn_auth transcript])
+    (use xp_auth frame(1) in simp_all)
+qed
+
 lemma ro_fri_layer_opening_step_partial_authenticated_table_first_value:
   fixes s t :: "'f protocol_channel"
   assumes len_pos: "0 < len"
     and idx_bound: "idx < len"
     and outcome:
       "Some (out, t) \<in>
-        set_dist
-          (execute
-            (ro_fri_layer_opening_step (b, rt) (idx, x, len, pw)) s)"
+        set_pmf
+          ((ro_fri_layer_opening_step (b, rt) (idx, x, len, pw)) s)"
   obtains openings where
     "partial_authenticated_table rt len openings t"
     "map opening_index openings = [idx, (idx + len div 2) mod len]"
     "length openings = 2"
     "opening_value (openings ! 0) = x"
 proof -
-  from outcome obtain xp s1 xp_path s2 xn s3 xn_path s4 where
-    read_xp:
-      "Some (xp, s1) \<in> set_dist (execute protocol_absorb_read s)"
-    and read_xp_path:
-      "Some (xp_path, s2) \<in>
-        set_dist (execute (ntimes protocol_absorb_read (floor_log len)) s1)"
-    and read_xn:
-      "Some (xn, s3) \<in> set_dist (execute protocol_absorb_read s2)"
-    and read_xn_path:
-      "Some (xn_path, s4) \<in>
-        set_dist (execute (ntimes protocol_absorb_read (floor_log len)) s3)"
-    and finish:
-      "Some (out, t) \<in>
-        set_dist
-          (execute
-            (fri_layer_opening_finish b rt idx x len pw
-              xp xp_path xn xn_path) s4)"
-    unfolding ro_fri_layer_opening_step_def
-    by (auto elim!: set_dist_bindE)
-  have xp_path_length: "length xp_path = floor_log len"
-    using ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF read_xp_path]
-    by blast
-  have xn_path_length: "length xn_path = floor_log len"
-    using ntimes_protocol_absorb_read_outcome_with_lookup_chain[OF read_xn_path]
-    by blast
-  have sibling_bound: "(idx + len div 2) mod len < len"
-    using len_pos by simp
-  have xp_x: "xp = x"
-    using finish
-    unfolding fri_layer_opening_finish_def assert_def
-    by (auto simp: throw_no_outcome elim!: set_dist_bindE split: if_splits)
-  from fri_layer_opening_finish_authenticated_openings
-      [OF idx_bound sibling_bound xp_path_length xn_path_length finish]
-  obtain xp_opening xn_opening where
-    xp_eq:
-      "xp_opening =
-        \<lparr>opening_root = rt,
-         opening_length = len,
-         opening_index = idx,
-         opening_value = xp,
-         opening_path = xp_path\<rparr>"
-    and xn_eq:
-      "xn_opening =
-        \<lparr>opening_root = rt,
-         opening_length = len,
-         opening_index = (idx + len div 2) mod len,
-         opening_value = xn,
-         opening_path = xn_path\<rparr>"
-    and xp_auth: "authenticated_opening_in t xp_opening"
-    and xn_auth: "authenticated_opening_in t xn_opening"
-    by blast
-  let ?openings = "[xp_opening, xn_opening]"
-  have table: "partial_authenticated_table rt len ?openings t"
-    unfolding partial_authenticated_table_def
-    using xp_eq xn_eq xp_auth xn_auth by simp
-  have indices:
-    "map opening_index ?openings = [idx, (idx + len div 2) mod len]"
-    using xp_eq xn_eq by simp
-  have first_value: "opening_value (?openings ! 0) = x"
-    using xp_eq xp_x by simp
-  show ?thesis
-    by (rule that[OF table indices _ first_value]) simp
+  obtain xp_path xn xn_path chunk where
+    chunk: "fri_layer_opening_chunk len x xp_path xn xn_path chunk"
+    and first: "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=len, opening_index=idx,
+        opening_value=x, opening_path=xp_path\<rparr>"
+    and second: "authenticated_opening_in t
+      \<lparr>opening_root=rt, opening_length=len,
+        opening_index=(idx+len div 2) mod len,
+        opening_value=xn, opening_path=xn_path\<rparr>"
+    and transcript: "PTranscript s=chunk@PTranscript t"
+    by (rule ro_fri_layer_opening_step_authenticated_phase
+      [OF len_pos idx_bound outcome])
+  let ?first="\<lparr>opening_root=rt, opening_length=len, opening_index=idx,
+        opening_value=x, opening_path=xp_path\<rparr>"
+  let ?second="\<lparr>opening_root=rt, opening_length=len,
+        opening_index=(idx+len div 2) mod len,
+        opening_value=xn, opening_path=xn_path\<rparr>"
+  show thesis
+    by (rule that[of "[?first,?second]"])
+      (use first second in \<open>auto simp: partial_authenticated_table_def\<close>)
 qed
 
 lemma mfold_ro_receive_query_commits_first_partial_authenticated_table:
@@ -271,55 +234,36 @@ lemma mfold_ro_receive_query_commits_first_partial_authenticated_table:
     and idx_bound: "idx < len"
     and outcome:
       "Some (out, t) \<in>
-        set_dist
-          (execute
-            (mfold (idx, x, len, pw) (ro_receive_query_commits bfs)) s)"
+        set_pmf
+          ((mfold (idx, x, len, pw) (ro_receive_query_commits bfs)) s)"
   obtains openings where
     "partial_authenticated_table rt len openings t"
     "map opening_index openings = [idx, (idx + len div 2) mod len]"
     "length openings = 2"
     "opening_value (openings ! 0) = x"
-proof -
-  from outcome obtain out1 s1 where
-    head:
-      "Some (out1, s1) \<in>
-        set_dist
-          (execute
-            (ro_fri_layer_opening_step (b, rt) (idx, x, len, pw)) s)"
-    and tail:
-      "Some (out, t) \<in>
-        set_dist
-          (execute
-            (mfold out1
-              (map ro_fri_layer_opening_step bfs_tail)) s1)"
-    unfolding ro_receive_query_commits_def bfs_eq
-    by (auto elim!: set_dist_bindE)
-  from ro_fri_layer_opening_step_partial_authenticated_table_first_value
-      [OF len_pos idx_bound head]
-  obtain openings where
-    table_s1: "partial_authenticated_table rt len openings s1"
-    and indices:
-      "map opening_index openings = [idx, (idx + len div 2) mod len]"
-    and openings_len: "length openings = 2"
-    and first_value: "opening_value (openings ! 0) = x"
-    by blast
-  have s1_t: "s1 \<le> t"
-    using mfold_ro_fri_layer_opening_steps_outcome_extends_counter[OF tail]
-    by blast
-  have table_t: "partial_authenticated_table rt len openings t"
-    by (rule partial_authenticated_table_mono[OF table_s1 s1_t])
-  show ?thesis
-    by (rule that[OF table_t indices openings_len first_value])
-qed
+  apply (rule supported_mfold_first_evidence[
+        OF outcome[unfolded ro_receive_query_commits_def bfs_eq],
+        where P="\<lambda>_ _ openings. map opening_index openings =
+          [idx,(idx+len div 2) mod len] \<and> length openings=2 \<and>
+          opening_value (openings!0)=x" and valid="partial_authenticated_table rt len"])
+  subgoal premises prems for c u
+    apply (rule ro_fri_layer_opening_step_partial_authenticated_table_first_value[
+      OF len_pos idx_bound prems(2)])
+    subgoal for openings by (rule exI[of _ openings]) simp
+    done
+  subgoal using partial_authenticated_table_mono ro_fri_layer_opening_step_outcome_extends_counter
+    by meson
+  subgoal premises prems for w c u
+    by (rule prems(1)[OF prems(5)]) (use prems(4) in auto)
+  done
 
 lemma ro_verifier_query_round_program_authenticated_trace_first_fri_openings:
   fixes s t :: "'f protocol_channel"
   assumes f_fl_eq: "f_fl = (b, rt) # f_fl_tail"
     and outcome:
       "Some ((), t) \<in>
-        set_dist
-          (execute
-            (ro_verifier_query_round_program
+        set_pmf
+          ((ro_verifier_query_round_program
               fr f_fl f_final as fl final) s)"
   obtains raw idx fv trace_openings first_openings where
     "idx = index (to_nat raw)"
@@ -336,36 +280,27 @@ lemma ro_verifier_query_round_program_authenticated_trace_first_fri_openings:
     "opening_value (trace_openings ! 0) =
       opening_value (first_openings ! 0)"
 proof -
-  from outcome obtain raw s1 fv s2 f_i f_x f_len f_pow s3 s4
-      i x len pw s5 where
+  obtain raw fv s1 s2 f_i f_len f_pow s3 i len pw where
     challenge:
-      "Some (raw, s1) \<in> set_dist (execute receive_query_index_challenge s)"
+      "Some (raw, s1) \<in> set_pmf (receive_query_index_challenge s)"
     and decommit:
       "Some (fv, s2) \<in>
-        set_dist
-          (execute
-            (mmap (ro_check_decommit_on_query fr (index (to_nat raw)))) s1)"
+        set_pmf
+          ((mmap (ro_check_decommit_on_query fr (index (to_nat raw)))) s1)"
     and trace_fri:
-      "Some ((f_i, f_x, f_len, f_pow), s3) \<in>
-        set_dist
-          (execute
-            (mfold (index (to_nat raw), hd fv, clength * scale, 1)
+      "Some ((f_i, f_final, f_len, f_pow), s3) \<in>
+        set_pmf
+          ((mfold (index (to_nat raw), hd fv, clength * scale, 1)
               (ro_receive_query_commits f_fl)) s2)"
-    and trace_assert:
-      "Some ((), s4) \<in> set_dist (execute (assert (f_x = f_final)) s3)"
     and composition_fri:
-      "Some ((i, x, len, pw), s5) \<in>
-        set_dist
-          (execute
-            (mfold
+      "Some ((i, final, len, pw), t) \<in>
+        set_pmf
+          ((mfold
               (index (to_nat raw),
                 cp_eval as fv (h ^ index (to_nat raw) * shift),
                 clength * scale, 1)
-              (ro_receive_query_commits fl)) s4)"
-    and composition_assert:
-      "Some ((), t) \<in> set_dist (execute (assert (x = final)) s5)"
-    unfolding ro_verifier_query_round_program_def
-    by (auto simp: Let_def elim!: set_dist_bindE split: prod.splits)
+              (ro_receive_query_commits fl)) s3)"
+    by (rule ro_verifier_query_round_program_final_checks[OF outcome]) auto
   let ?idx = "index (to_nat raw)"
   have idx_sample: "?idx \<in> query_sample_space"
     using index_less_query_sample_space
@@ -400,20 +335,12 @@ proof -
   have s2_s3: "s2 \<le> s3"
     using ro_receive_query_commits_outcome_extends_counter[OF trace_fri]
     by blast
-  have s4_eq: "s4 = s3"
-    using trace_assert unfolding assert_def
-    by (cases "f_x = f_final") (auto simp: throw_no_outcome)
-  have s4_s5: "s4 \<le> s5"
+  have s3_t: "s3 \<le> t"
     using ro_receive_query_commits_outcome_extends_counter[OF composition_fri]
     by blast
-  have t_eq: "t = s5"
-    using composition_assert unfolding assert_def
-    by (cases "x = final") (auto simp: throw_no_outcome)
   have s2_t: "s2 \<le> t"
-    using s2_s3 s4_s5 unfolding s4_eq t_eq
+    using s2_s3 s3_t
     by (rule hash_ext_trans)
-  have s3_t: "s3 \<le> t"
-    using s4_s5 unfolding s4_eq t_eq .
   have trace_table_t:
     "partial_authenticated_table fr (scale * clength) trace_openings t"
     by (rule partial_authenticated_table_mono[OF trace_table_s2 s2_t])
@@ -724,4 +651,5 @@ next
 qed
 
 end
+
 end

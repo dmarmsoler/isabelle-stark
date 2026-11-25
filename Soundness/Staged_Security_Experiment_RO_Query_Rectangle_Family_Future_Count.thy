@@ -1,16 +1,16 @@
+(*  Title:      Staged_Security_Experiment_RO_Query_Rectangle_Family_Future_Count.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Staged_Security_Experiment_RO_Query_Rectangle_Family_Future_Count
   imports
-    Staged_Security_Experiment_RO_Query_List_Future_Count_Exact_Product
-    Soundness_FRI_Conditioned_Query_Fiber
+  "Stark.Soundness_FRI_Conditioned_Query_Fiber" "Stark.Soundness_Staged_Query_Prefix" "Stark.Staged_Security_Experiment_RO_Query_List_Future_Count_Product" "Stark.Staged_Security_Experiment_RO_Query_List_Future_Count_Exact_Product"
 begin
 
 context soundness
 begin
-
-text \<open>A verifier-tied family may be a union of structured rectangular query
-events.  Bounding those rectangles directly avoids expanding each rectangle
-into all of its singleton lists after adaptive future queries have already been
-charged.\<close>
 
 lemma wp_ro_checked_staged_query_program_index_rectangle_family_future_count_bound:
   assumes finite: "finite K"
@@ -28,8 +28,8 @@ lemma wp_ro_checked_staged_query_program_index_rectangle_family_future_count_bou
         composition_roots s i n)
       (ro_query_witnesses_index_list_set_hit Q) s \<le>
     (\<Sum>k\<in>K.
-      (nnreal (query_raw_preimage_card_envelope (card (I k))) /
-        nnreal size) ^
+      (real (query_raw_preimage_card_envelope (card (I k))) /
+        real size) ^
       (n - (query_future_prequery_count s + sum_list qs)))"
 proof -
   let ?M =
@@ -80,16 +80,16 @@ proof -
     "wp_event ?M
         (\<lambda>out. \<exists>k\<in>K. ro_query_witnesses_index_set_hit (I k) out) s \<le>
       (\<Sum>k\<in>K.
-        (nnreal (query_raw_preimage_card_envelope (card (I k))) /
-          nnreal size) ^
+        (real (query_raw_preimage_card_envelope (card (I k))) /
+          real size) ^
         (n - (query_future_prequery_count s + sum_list qs)))"
-  proof (rule wp_event_finite_union_bound[OF finite])
+  proof (rule wp_event_finite_UN_bound[OF finite])
     fix k
     assume k_in: "k \<in> K"
     show
       "wp_event ?M (ro_query_witnesses_index_set_hit (I k)) s \<le>
-        (nnreal (query_raw_preimage_card_envelope (card (I k))) /
-          nnreal size) ^
+        (real (query_raw_preimage_card_envelope (card (I k))) /
+          real size) ^
         (n - (query_future_prequery_count s + sum_list qs))"
       by (rule wp_ro_checked_staged_query_program_index_set_future_count_bound[
             OF len_qs controlled])
@@ -100,4 +100,5 @@ proof -
 qed
 
 end
+
 end

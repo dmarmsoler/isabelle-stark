@@ -1,4 +1,4 @@
-(*  Title:      Stark/RO_Honest_Verifier_FRI_Chains.thy
+(*  Title:      RO_Honest_Verifier_FRI_Chains.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause

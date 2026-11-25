@@ -1,6 +1,13 @@
+(*  Title:      Publication_Manifest.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Publication_Manifest
-  imports FS_Square_192_137 FS_Square_First_Root_Comparison
-    Square_Sequence_192_RO_Completeness
+  imports FS_Square_192_137 FS_Square_First_Root_Comparison FS_Square_Optimized
+    Publication_Reduction_Facts
+    "Stark.Square_Sequence_192_RO_Completeness"
 begin
 
 section \<open>Publication statement and trust manifest\<close>
@@ -39,11 +46,18 @@ local
        @{thm square_fs_first_root_ledger_balance}),
      ("square_fs_137_prefix_target", 0, @{thm square_fs_137_prefix_target}),
      ("square_192_fs_137_incorrect_endpoint", 2,
-       @{thm square_192_fs_137_incorrect_endpoint})];
+       @{thm square_192_fs_137_incorrect_endpoint}),
+     ("soundness.fs_optimized_soundness", 3,
+       @{thm soundness.fs_optimized_soundness}),
+     ("soundness.fs_optimized_parameter_error_le", 1,
+       @{thm soundness.fs_optimized_parameter_error_le}),
+     ("square_192_fs_optimized_incorrect_endpoint", 2,
+       @{thm square_192_fs_optimized_incorrect_endpoint})];
   fun render (label, expected, th) =
     let
       val _ = if Thm.nprems_of th = expected andalso null (Thm.hyps_of th)
         andalso null (Thm.tpairs_of th) andalso null (Thm_Deps.all_oracles [th])
+        andalso not (Thm_Deps.has_skip_proof [th])
         then () else error ("Publication manifest check failed: " ^ label ^
           "; premises=" ^ string_of_int (Thm.nprems_of th) ^
           "; hypotheses=" ^ string_of_int (length (Thm.hyps_of th)) ^
@@ -57,7 +71,7 @@ local
       (["THEOREM " ^ label,
         "derivation: " ^ #1 (Thm.derivation_name th),
         "premises: " ^ string_of_int (Thm.nprems_of th),
-        "hidden_hypotheses: 0", "flex_flex_pairs: 0", "transitive_oracles: 0",
+        "hidden_hypotheses: 0", "flex_flex_pairs: 0", "transitive_oracles: 0", "skipped_proofs: 0",
         "sort_hypotheses: " ^ commas sorts,
         "proposition:", term_text (Thm.full_prop_of th), "premise_propositions:"]
        @ map term_text (Thm.prems_of th)
@@ -73,7 +87,7 @@ local
      @ maps (fn (name, prop) => [name, term_text prop, ""]) axioms);
   val manifest = lines
     ["STARK PUBLICATION MANIFEST v1",
-     "Checks: exact exported premise count, no hidden hypotheses/flex-flex pairs/oracles.",
+     "Checks: exact exported premise count, no hidden hypotheses/flex-flex pairs/oracles/skipped proofs.",
      "Propositions retain types/sorts and locale predicates among their premises.",
      "Named dependency frontier is not a minimal or transitive axiom-use certificate.",
      "Read alongside PUBLICATION.md and REPRODUCING.md.", ""]

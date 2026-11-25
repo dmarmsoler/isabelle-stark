@@ -1,5 +1,11 @@
+(*  Title:      FS_Square_First_Root_Ledger.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory FS_Square_First_Root_Ledger
- imports "Stark.FS_First_Root_Soundness"
+ imports FS_Square_Budgets
 begin
 
 section \<open>Source-connected square ledger with first-root accounting\<close>
@@ -63,7 +69,7 @@ lemma square_fs_first_root_error_ledger:
  assumes schema: "spec=square_workload_spec clength a z"
    and geometry: "clength=1024" "scale=64" "powers=2"
    and repetitions: "rounds=640"
- shows "nn2real(fs_first_root_nonempty_error 10581 10581 Q)=square_fs_first_root_ledger size Q"
+ shows "(fs_first_root_nonempty_error 10581 10581 Q)=square_fs_first_root_ledger size Q"
 proof -
  note budgets=square_fs_first_root_budgets[OF schema geometry repetitions]
  note builder=fs_square_builder_budgets[OF schema geometry repetitions]
@@ -81,9 +87,9 @@ proof -
     ro_absorb_checked_staged_fri_builder_merkle_target_error_def
     hash_collision_budget_value_def fs_accounted_sampling_error_def Let_def
   apply (simp only: budgets builder md direct cap fs_first_root_builder_error_def)
-  apply (simp add: square_nn2real_of_nat square_nnreal_power
+  apply (simp add:  
     square_weighted_residual_ledger[OF schema geometry]
-    ro_mca_weighted_connection_charge_real)
+    square_fc_charge_closed)
   using repetitions
   by (simp add: square_fs_first_root_ledger_def add_divide_distrib algebra_simps power2_eq_square)
 qed
@@ -93,7 +99,7 @@ lemma square_fs_first_root_soundness:
    and geometry: "clength=1024" "scale=64" "powers=2"
    and repetitions: "rounds=640"
    and bound: "fs_query_bound Q P" and false_statement: "\<not>exists_valid_trace"
- shows "nn2real(fs_acceptance_probability P)\<le>square_fs_first_root_ledger size Q"
+ shows "(fs_acceptance_probability P)\<le>square_fs_first_root_ledger size Q"
 proof -
  have alternative: "fs_first_root_parameter_error 16 10581 10581 Q \<le>
      fs_first_root_nonempty_error 10581 10581 Q"

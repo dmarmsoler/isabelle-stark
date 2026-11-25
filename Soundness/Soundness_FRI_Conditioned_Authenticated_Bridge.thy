@@ -1,8 +1,12 @@
+(*  Title:      Soundness_FRI_Conditioned_Authenticated_Bridge.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Authenticated_Bridge
   imports
-    Soundness_FRI_Conditioned_Conceptual_Split
-    Stark.Soundness_Merkle_Prefix_Target
-    Stark.Soundness_FRI_RO_Actual_Query_Chain_Conflict_Collapse
+  "Stark.Soundness_FRI_Conditioned_Multiround" "Stark.Soundness_FRI_Composition_Replay_Gaps" "Stark.Soundness_FRI_Layer_Authenticated" "Stark.Soundness_FRI_RO_Actual_Query_Chain_Conflict_Collapse"
 begin
 
 context soundness
@@ -89,77 +93,40 @@ lemma authenticated_recorded_step_prefix_conceptual_fold:
         (fri_canonical_domain_at i)
         (length (fri_canonical_domain_at i)) (2 ^ i) next_idx"
 proof -
-  have chunk:
-      "fri_layer_opening_chunk len xp xp_path xn xn_path chunk"
+  have chunk: "fri_layer_opening_chunk len xp xp_path xn xn_path chunk"
     by (rule fri_layer_step_evidenceD(4)[OF step])
-  have match:
-      "fri_opening_matches_table len raw
-        (conceptual_table prefix_state rt len) xp xn"
+  have match: "fri_opening_matches_table len raw (conceptual_table prefix_state rt len) xp xn"
     by (rule authenticated_recorded_chunk_matches_prefix_conceptual_table[
-        OF ext clean no_target authenticated chunk])
-  have raw_bound: "raw < len"
-    by (rule fri_opening_matches_tableD(1)[OF match])
-  have i_le_N: "i \<le> N"
-    using i_lt_N by simp
-  have len_pos: "0 < len"
-    unfolding len_eq
-    by (rule fri_canonical_domain_at_pos[OF eval_power i_le_N])
-  have even_len: "2 dvd len"
-    unfolding len_eq
-    by (rule fri_canonical_domain_at_even[OF eval_power i_lt_N])
-  have product: "len * 2 ^ i = clength * scale"
-    unfolding len_eq
-    by (rule fri_canonical_domain_at_round_product[OF eval_power i_le_N])
-  have dom_raw:
-      "fri_canonical_domain_at i ! raw =
-        (h ^ raw * shift) ^ (2 ^ i)"
-    by (rule fri_canonical_domain_at_nth)
-      (use raw_bound len_eq in simp)
-  have sampled:
-      "fri_sampled_table_fold b len raw (2 ^ i)
-        (fri_canonical_domain_at i)
-        (conceptual_table prefix_state rt len) chunk next_value"
-    by (rule fri_layer_step_evidence_sampled_table_fold_if_matching_chunk[
-        OF step dom_raw chunk match])
-  have half_pos: "0 < len div 2"
-    using len_pos even_len by (cases len) auto
+      OF ext clean no_target authenticated chunk])
+  have raw_bound: "raw < len" by (rule fri_opening_matches_tableD(1)[OF match])
+  have geometry: "0 < len" "2 dvd len" "len * 2 ^ i = clength * scale"
+    using fri_canonical_domain_at_pos[OF eval_power, of i]
+      fri_canonical_domain_at_even[OF eval_power i_lt_N]
+      fri_canonical_domain_at_round_product[OF eval_power, of i] i_lt_N
+    by (auto simp: len_eq)
   have next_eq: "next_idx = raw mod (len div 2)"
     by (rule fri_layer_step_evidenceD(2)[OF step])
   have next_bound: "next_idx < len div 2"
-    unfolding next_eq using half_pos by simp
-  show
-      "next_idx < length (fri_canonical_domain_at i) div 2"
-    using next_bound len_eq by simp
-  have dom_next:
-      "fri_canonical_domain_at i ! (raw mod (len div 2)) =
-        (h ^ (raw mod (len div 2)) * shift) ^ (2 ^ i)"
-    by (rule fri_canonical_domain_at_nth)
-      (use next_bound next_eq len_eq in simp)
-  have normalized:
-      "next_value =
-        fri_table_fold_value b (conceptual_table prefix_state rt len)
-          (fri_canonical_domain_at i) len (2 ^ i) next_idx"
-    using fri_sampled_table_fold_eq_at_mod_index[
-        OF sampled even_len product dom_next]
-      next_eq
-    by simp
-  have conditioned:
-      "fri_table_fold_value b
-          (fri_conditioned_layer_table i
-            (conceptual_table prefix_state rt len))
-          (fri_canonical_domain_at i) len (2 ^ i) next_idx =
-        fri_table_fold_value b (conceptual_table prefix_state rt len)
-          (fri_canonical_domain_at i) len (2 ^ i) next_idx"
-    by (rule fri_table_fold_value_conditioned_layer[
-        OF len_pos len_eq next_bound])
-  show
-      "next_value =
-        fri_table_fold_value b
-          (fri_conditioned_layer_table i
-            (conceptual_table prefix_state rt len))
-          (fri_canonical_domain_at i)
-          (length (fri_canonical_domain_at i)) (2 ^ i) next_idx"
-    using normalized conditioned len_eq by simp
+    using geometry(1,2) next_eq by (cases len) auto
+  have domains: "fri_canonical_domain_at i ! raw = (h ^ raw * shift) ^ (2 ^ i)"
+      "fri_canonical_domain_at i ! next_idx = (h ^ next_idx * shift) ^ (2 ^ i)"
+    using fri_canonical_domain_at_nth[where idx=raw and layer_idx=i]
+      fri_canonical_domain_at_nth[where idx=next_idx and layer_idx=i]
+      raw_bound next_bound len_eq by auto
+  have sampled: "fri_sampled_table_fold b len raw (2 ^ i) (fri_canonical_domain_at i)
+      (conceptual_table prefix_state rt len) chunk next_value"
+    by (rule fri_layer_step_evidence_sampled_table_fold_if_matching_chunk[
+      OF step domains(1) chunk match])
+  have normalized: "next_value = fri_table_fold_value b (conceptual_table prefix_state rt len)
+      (fri_canonical_domain_at i) len (2 ^ i) next_idx"
+    using fri_sampled_table_fold_eq_at_mod_index[OF sampled geometry(2,3)] domains(2) next_eq by simp
+  show "next_idx < length (fri_canonical_domain_at i) div 2" using next_bound len_eq by simp
+  show "next_value = fri_table_fold_value b (fri_conditioned_layer_table i
+      (conceptual_table prefix_state rt len)) (fri_canonical_domain_at i)
+      (length (fri_canonical_domain_at i)) (2 ^ i) next_idx"
+    using normalized fri_table_fold_value_conditioned_layer[where b=b
+      and layer="conceptual_table prefix_state rt len" and pw="2 ^ i",
+      OF geometry(1) len_eq next_bound] len_eq by simp
 qed
 
 lemma recorded_chain_conceptual_sample:
@@ -398,151 +365,6 @@ proof -
   qed
   show ?thesis
     using idx_bound successor_value current_fold_layers by simp
-qed
-
-lemma authenticated_recorded_chain_conditioned_split:
-  assumes chain:
-      "generic_fri_recorded_value_chain_evidence roots challenges final_value
-        query_idxs round_layers"
-    and eval_power: "clength * scale = 2 ^ N"
-    and round_count:
-      "length challenges = ceil_log (Suc d)"
-    and rounds_le: "ceil_log (Suc d) \<le> N"
-    and prefix_ext:
-      "\<And>j. j < length challenges \<Longrightarrow> prefix_state j \<le> final_state"
-    and prefix_clean:
-      "\<And>j. j < length challenges \<Longrightarrow>
-        \<not> hash_map_output_collision (prefix_state j)"
-    and no_prefix_target:
-      "\<And>j. j < length challenges \<Longrightarrow>
-        \<not> hash_map_new_output_hit
-          (merkle_prefix_path_targets {roots ! j} (prefix_state j))
-          (prefix_state j) final_state"
-    and recorded_authenticated:
-      "\<And>round_idx j.
-        round_idx < length query_idxs \<Longrightarrow>
-        j < length challenges \<Longrightarrow>
-        generic_fri_recorded_layer_chunk_authenticated roots query_idxs
-          round_layers final_state round_idx j"
-    and layer_at:
-      "\<And>j. j < length challenges \<Longrightarrow>
-        layers ! j =
-          conceptual_table (prefix_state j) (roots ! j)
-            (length (fri_canonical_domain_at j))"
-    and final_layer:
-      "layers ! length challenges =
-        replicate (length (fri_canonical_domain_at (length challenges)))
-          final_value"
-    and start_not_low:
-      "\<not> fri_table_low_degree_on (fri_padded_degree_bound d)
-        (fri_canonical_domain_at 0)
-        (fri_conditioned_layer_table 0 (layers ! 0))"
-  shows
-    "challenges \<in> generic_fri_bad_challenge_lists
-        (length challenges)
-        (fri_conditioned_bad_challenges d (\<lambda>j _. layers ! j)) \<or>
-      (\<exists>i < length challenges.
-        query_idxs \<in>
-          fri_conditioned_residual_query_lists roots challenges layers i)"
-proof -
-  have challenges_len: "length challenges = length roots"
-    using chain
-    unfolding generic_fri_recorded_value_chain_evidence_def by simp
-  have challenge_space:
-      "challenges \<in> fri_challenge_space (length challenges)"
-    unfolding fri_challenge_space_def by simp
-  have layer_cover:
-      "\<And>j. j \<le> length challenges \<Longrightarrow>
-        length (fri_canonical_domain_at j) \<le> length (layers ! j)"
-  proof -
-    fix j
-    assume j_bound: "j \<le> length challenges"
-    show
-      "length (fri_canonical_domain_at j) \<le> length (layers ! j)"
-    proof (cases "j < length challenges")
-      case True
-      then show ?thesis
-        unfolding layer_at[OF True] by simp
-    next
-      case False
-      then have j_eq: "j = length challenges"
-        using j_bound by simp
-      show ?thesis
-        unfolding j_eq final_layer by simp
-    qed
-  qed
-  have final_consistent:
-      "fri_final_constant_consistent
-        (fri_conditioned_layer_table (length challenges)
-          (layers ! length challenges)) final_value"
-    unfolding final_layer fri_conditioned_layer_table_def
-      fri_final_constant_consistent_def
-    by simp
-  have final_len:
-      "length
-        (fri_conditioned_layer_table (length challenges)
-          (layers ! length challenges)) =
-        length (fri_canonical_domain_at (length challenges))"
-    by (rule length_fri_conditioned_layer_table)
-      (rule layer_cover[OF order_refl])
-  have final_low:
-      "fri_table_low_degree_on
-        (fri_degree_after (length challenges) (fri_padded_degree_bound d))
-        (fri_canonical_domain_at (length challenges))
-        (fri_conditioned_layer_table (length challenges)
-          (layers ! length challenges))"
-    by (rule fri_final_constant_consistent_low_degree_if_lengths[
-        OF final_consistent final_len])
-  have sampled:
-      "\<And>round_idx i.
-        round_idx < length query_idxs \<Longrightarrow>
-        i < length challenges \<Longrightarrow>
-        fri_evidence_next_idx roots query_idxs round_idx i <
-          length (fri_canonical_domain_at i) div 2 \<and>
-        fri_conditioned_layer_table (Suc i) (layers ! Suc i) !
-            fri_evidence_next_idx roots query_idxs round_idx i =
-          fri_table_fold_value (challenges ! i)
-            (fri_conditioned_layer_table i (layers ! i))
-            (fri_canonical_domain_at i)
-            (length (fri_canonical_domain_at i))
-            (2 ^ i)
-            (fri_evidence_next_idx roots query_idxs round_idx i)"
-  proof -
-    fix round_idx i
-    assume round_bound: "round_idx < length query_idxs"
-      and i_bound: "i < length challenges"
-    show
-      "fri_evidence_next_idx roots query_idxs round_idx i <
-          length (fri_canonical_domain_at i) div 2 \<and>
-        fri_conditioned_layer_table (Suc i) (layers ! Suc i) !
-            fri_evidence_next_idx roots query_idxs round_idx i =
-          fri_table_fold_value (challenges ! i)
-            (fri_conditioned_layer_table i (layers ! i))
-            (fri_canonical_domain_at i)
-            (length (fri_canonical_domain_at i))
-            (2 ^ i)
-            (fri_evidence_next_idx roots query_idxs round_idx i)"
-      apply (rule recorded_chain_conceptual_sample[
-          OF chain eval_power _ round_bound i_bound])
-           apply (use round_count rounds_le in simp)
-          apply (rule prefix_ext)
-          apply assumption
-         apply (rule prefix_clean)
-         apply assumption
-        apply (rule no_prefix_target)
-        apply assumption
-       apply (rule recorded_authenticated[OF round_bound])
-       apply assumption
-      apply (rule layer_at)
-      apply assumption
-     by (rule final_layer)
-  qed
-  show ?thesis
-    apply (rule conceptual_sampled_chain_conditioned_split[
-        where N=N and d=d and committed="\<lambda>j _. layers ! j",
-        OF challenge_space refl round_count eval_power rounds_le layer_cover
-          _ start_not_low final_low sampled])
-    by simp_all
 qed
 
 end

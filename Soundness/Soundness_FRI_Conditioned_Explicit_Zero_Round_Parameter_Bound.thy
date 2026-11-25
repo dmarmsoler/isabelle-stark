@@ -1,14 +1,19 @@
+(*  Title:      Soundness_FRI_Conditioned_Explicit_Zero_Round_Parameter_Bound.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Explicit_Zero_Round_Parameter_Bound
   imports
-    Stark.Soundness_FRI_Conditioned_Zero_Round_Security
-    Stark.Soundness_FRI_Conditioned_Explicit_Parameter_Bound
+  "Stark.Soundness_FRI_Conditioned_Zero_Round_Security" "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_Composition_Query_Bound" "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_Alpha_Pivot_Bound" "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_Parameter_Bound" "Stark.Soundness_FRI_Conditioned_Explicit_Parameter_Bound"
 begin
 
 context soundness
 begin
 
 definition ro_checked_staged_conditioned_zero_round_joint_sampled_error
-  :: "staged_budgets \<Rightarrow> prob"
+  :: "staged_budgets \<Rightarrow> real"
 where
   "ro_checked_staged_conditioned_zero_round_joint_sampled_error budgets =
     ro_checked_staged_conditioned_composition_challenge_error budgets +
@@ -66,9 +71,8 @@ proof (rule wp_event_mono_on_support)
   fix out
   assume support:
       "out \<in>
-        set_dist
-          (execute
-            (ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and accepted_out: "accepted out"
@@ -95,7 +99,7 @@ qed
 
 definition
   ro_absorb_checked_staged_conditioned_explicit_zero_round_parameter_error
-  :: "staged_budgets \<Rightarrow> prob"
+  :: "staged_budgets \<Rightarrow> real"
 where
   "ro_absorb_checked_staged_conditioned_explicit_zero_round_parameter_error
       budgets =
@@ -172,104 +176,6 @@ proof -
       wp_ro_absorb_checked_staged_security_zero_round_acceptance_le_conditioned_explicit_obstruction_union[
         OF zero wf controlled])
 
-  have union:
-      "wp_event ?M
-          (ro_absorb_checked_staged_conditioned_explicit_zero_round_obstruction_union
-            budgets)
-          adversary_initial_state
-        \<le>
-        wp_event ?M ?Collision adversary_initial_state +
-        wp_event ?M ?Bad adversary_initial_state +
-        wp_event ?M ?TraceTarget adversary_initial_state +
-        wp_event ?M ?Query adversary_initial_state +
-        wp_event ?M ?CompositionTarget adversary_initial_state +
-        wp_event ?M ?BuilderTarget adversary_initial_state +
-        wp_event ?M ?Initial adversary_initial_state +
-        wp_event ?M ?CompositionChallenge adversary_initial_state +
-        wp_event ?M ?Residual adversary_initial_state +
-        wp_event ?M ?Padding adversary_initial_state +
-        wp_event ?M ?Alpha adversary_initial_state"
-  proof -
-    have
-        "wp_event ?M
-            (\<lambda>out.
-              ?Collision out \<or>
-              ?Bad out \<or>
-              ?TraceTarget out \<or>
-              (?Query out \<or>
-               ?CompositionTarget out \<or>
-               ?BuilderTarget out \<or>
-               ?Initial out \<or>
-               ?CompositionChallenge out \<or>
-               ?Residual out \<or>
-               ?Padding out \<or>
-               ?Alpha out))
-            adversary_initial_state
-          \<le>
-          wp_event ?M ?Collision adversary_initial_state +
-          wp_event ?M ?Bad adversary_initial_state +
-          wp_event ?M ?TraceTarget adversary_initial_state +
-          wp_event ?M
-            (\<lambda>out.
-              ?Query out \<or>
-              ?CompositionTarget out \<or>
-              ?BuilderTarget out \<or>
-              ?Initial out \<or>
-              ?CompositionChallenge out \<or>
-              ?Residual out \<or>
-              ?Padding out \<or>
-              ?Alpha out)
-            adversary_initial_state"
-      by (rule wp_event_union_bound4)
-    also have "... \<le>
-        wp_event ?M ?Collision adversary_initial_state +
-        wp_event ?M ?Bad adversary_initial_state +
-        wp_event ?M ?TraceTarget adversary_initial_state +
-        (wp_event ?M ?Query adversary_initial_state +
-         wp_event ?M ?CompositionTarget adversary_initial_state +
-         wp_event ?M ?BuilderTarget adversary_initial_state +
-         wp_event ?M
-           (\<lambda>out.
-             ?Initial out \<or>
-             ?CompositionChallenge out \<or>
-             ?Residual out \<or>
-             ?Padding out \<or>
-             ?Alpha out)
-           adversary_initial_state)"
-      by (intro add_mono order_refl wp_event_union_bound4)
-    also have "... \<le>
-        wp_event ?M ?Collision adversary_initial_state +
-        wp_event ?M ?Bad adversary_initial_state +
-        wp_event ?M ?TraceTarget adversary_initial_state +
-        (wp_event ?M ?Query adversary_initial_state +
-         wp_event ?M ?CompositionTarget adversary_initial_state +
-         wp_event ?M ?BuilderTarget adversary_initial_state +
-         (wp_event ?M ?Initial adversary_initial_state +
-          wp_event ?M ?CompositionChallenge adversary_initial_state +
-          wp_event ?M ?Residual adversary_initial_state +
-          wp_event ?M
-            (\<lambda>out. ?Padding out \<or> ?Alpha out)
-            adversary_initial_state))"
-      by (intro add_mono order_refl wp_event_union_bound4)
-    also have "... \<le>
-        wp_event ?M ?Collision adversary_initial_state +
-        wp_event ?M ?Bad adversary_initial_state +
-        wp_event ?M ?TraceTarget adversary_initial_state +
-        (wp_event ?M ?Query adversary_initial_state +
-         wp_event ?M ?CompositionTarget adversary_initial_state +
-         wp_event ?M ?BuilderTarget adversary_initial_state +
-         (wp_event ?M ?Initial adversary_initial_state +
-          wp_event ?M ?CompositionChallenge adversary_initial_state +
-          wp_event ?M ?Residual adversary_initial_state +
-          (wp_event ?M ?Padding adversary_initial_state +
-           wp_event ?M ?Alpha adversary_initial_state)))"
-      by (intro add_mono order_refl wp_event_union_bound)
-    finally show ?thesis
-      unfolding
-        ro_absorb_checked_staged_conditioned_explicit_zero_round_obstruction_union_def
-      by (simp add: add.assoc)
-  qed
-
   have collision:
       "wp_event ?M ?Collision adversary_initial_state \<le>
         hash_collision_budget_value 0
@@ -342,60 +248,37 @@ proof -
       wp_ro_absorb_checked_staged_security_zero_round_trace_composition_all_queries_consistent_bound[
         OF false_statement zero wf controlled])
 
-  have closed:
-      "wp_event ?M ?Collision adversary_initial_state +
-        wp_event ?M ?Bad adversary_initial_state +
-        wp_event ?M ?TraceTarget adversary_initial_state +
-        wp_event ?M ?Query adversary_initial_state +
-        wp_event ?M ?CompositionTarget adversary_initial_state +
-        wp_event ?M ?BuilderTarget adversary_initial_state +
-        wp_event ?M ?Initial adversary_initial_state +
-        wp_event ?M ?CompositionChallenge adversary_initial_state +
-        wp_event ?M ?Residual adversary_initial_state +
-        wp_event ?M ?Padding adversary_initial_state +
-        wp_event ?M ?Alpha adversary_initial_state
-      \<le> ro_absorb_checked_staged_conditioned_explicit_zero_round_parameter_error
-          budgets"
-  proof -
-    have summed:
-        "wp_event ?M ?Collision adversary_initial_state +
-          wp_event ?M ?Bad adversary_initial_state +
-          wp_event ?M ?TraceTarget adversary_initial_state +
-          wp_event ?M ?Query adversary_initial_state +
-          wp_event ?M ?CompositionTarget adversary_initial_state +
-          wp_event ?M ?BuilderTarget adversary_initial_state +
-          wp_event ?M ?Initial adversary_initial_state +
-          wp_event ?M ?CompositionChallenge adversary_initial_state +
-          wp_event ?M ?Residual adversary_initial_state +
-          wp_event ?M ?Padding adversary_initial_state +
-          wp_event ?M ?Alpha adversary_initial_state
-        \<le>
-          hash_collision_budget_value 0
-            (ro_absorb_checked_staged_security_hash_query_budget_for budgets) +
-          ro_checked_staged_zero_round_bad_actual_query_error budgets +
-          ro_absorb_checked_staged_security_zero_round_prefix_merkle_target_error
-            budgets +
-          ro_checked_staged_zero_round_trace_composition_good_actual_query_error
-            budgets +
-          ro_absorb_checked_staged_trace_composition_prefix_target_error budgets +
-          ro_absorb_checked_staged_fri_builder_merkle_target_error budgets +
-          ro_checked_staged_conditioned_initial_target_error budgets +
-          ro_checked_staged_conditioned_composition_challenge_error budgets +
-          ro_checked_staged_conditioned_residual_query_error budgets +
-          ro_checked_staged_conditioned_zero_round_composition_padding_error
-            budgets +
-          ro_checked_staged_zero_round_alpha_pivot_error budgets"
-      by (intro add_mono collision bad trace_target query composition_target
-          builder_target initial composition_challenge residual padding alpha)
-    show ?thesis
-      using summed
-      unfolding
-        ro_absorb_checked_staged_conditioned_explicit_zero_round_parameter_error_def
-        ro_checked_staged_conditioned_zero_round_joint_sampled_error_def
-      by (simp add: add.assoc)
-  qed
+  let ?ledger =
+    "[(?Collision, hash_collision_budget_value 0
+        (ro_absorb_checked_staged_security_hash_query_budget_for budgets)),
+      (?Bad, ro_checked_staged_zero_round_bad_actual_query_error budgets),
+      (?TraceTarget, ro_absorb_checked_staged_security_zero_round_prefix_merkle_target_error budgets),
+      (?Query, ro_checked_staged_zero_round_trace_composition_good_actual_query_error budgets),
+      (?CompositionTarget, ro_absorb_checked_staged_trace_composition_prefix_target_error budgets),
+      (?BuilderTarget, ro_absorb_checked_staged_fri_builder_merkle_target_error budgets),
+      (?Initial, ro_checked_staged_conditioned_initial_target_error budgets),
+      (?CompositionChallenge, ro_checked_staged_conditioned_composition_challenge_error budgets),
+      (?Residual, ro_checked_staged_conditioned_residual_query_error budgets),
+      (?Padding, ro_checked_staged_conditioned_zero_round_composition_padding_error budgets),
+      (?Alpha, ro_checked_staged_zero_round_alpha_pivot_error budgets)]"
+
+  have cover: "\<And>out. out \<in> set_pmf (?M adversary_initial_state) \<Longrightarrow>
+      ro_absorb_checked_staged_conditioned_explicit_zero_round_obstruction_union budgets out
+      \<Longrightarrow>
+      \<exists>(E,c) \<in> set ?ledger. E out"
+    unfolding ro_absorb_checked_staged_conditioned_explicit_zero_round_obstruction_union_def by auto
+  have bounds: "\<And>E c. (E,c) \<in> set ?ledger \<Longrightarrow>
+      wp_event ?M E adversary_initial_state \<le> c"
+    using collision bad trace_target query composition_target builder_target initial composition_challenge residual padding alpha
+    by auto
+  have ledger:
+      "wp_event ?M (ro_absorb_checked_staged_conditioned_explicit_zero_round_obstruction_union budgets)
+        adversary_initial_state \<le> ro_absorb_checked_staged_conditioned_explicit_zero_round_parameter_error budgets"
+    using native_event_ledger_bound[OF cover bounds]
+    by (simp add: ro_absorb_checked_staged_conditioned_explicit_zero_round_parameter_error_def
+      ro_checked_staged_conditioned_zero_round_joint_sampled_error_def add.assoc)
   show ?thesis
-    by (rule order_trans[OF classified order_trans[OF union closed]])
+    by (rule order_trans[OF classified ledger])
 qed
 
 theorem ro_absorb_stark_soundness_conditioned_explicit_zero_round:
@@ -437,4 +320,5 @@ proof -
 qed
 
 end
+
 end

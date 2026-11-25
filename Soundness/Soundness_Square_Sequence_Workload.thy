@@ -1,4 +1,6 @@
-(*  Title:      Stark/Soundness_Square_Sequence_Workload.thy
+(*  Title:      Soundness_Square_Sequence_Workload.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
@@ -197,7 +199,7 @@ qed
 lemma square_workload_prime_field_endpoint:
   fixes combine :: "'a::prime_card mod_ring \<Rightarrow> 'a mod_ring \<Rightarrow> 'a mod_ring"
     and omega a z :: "'a mod_ring"
-    and et ec em :: prob and R :: nat
+    and et ec em :: real and R :: nat
   assumes L: "2\<le>L" "\<exists>k. L=2^k" and S: "\<exists>k. S=2^k"
     and order: "exact_order omega (CARD('a)-1)"
     and domain: "L*S dvd CARD('a)-1" "L*S<CARD('a)-1"
@@ -214,7 +216,7 @@ qed
 
 theorem square_workload_prime_field_nonvacuity:
   fixes combine :: "'a::prime_card mod_ring \<Rightarrow> 'a mod_ring \<Rightarrow> 'a mod_ring"
-    and et ec em :: prob and R :: nat
+    and et ec em :: real and R :: nat
   assumes L: "2\<le>L" "\<exists>k. L=2^k" and S: "\<exists>k. S=2^k"
     and domain: "L*S dvd CARD('a)-1" "L*S<CARD('a)-1"
     and R: "0<R" and margin: "2*L<(L-1)*S"

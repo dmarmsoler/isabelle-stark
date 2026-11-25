@@ -1,6 +1,10 @@
-(*  License: BSD-3-Clause *)
+(*  Title:      Square_Sequence_192_RO_Header.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 theory Square_Sequence_192_RO_Header
-  imports RO_Honest_Header_Reconstruction Square_Sequence_192_Core_Completeness
+  imports RO_Honest_Commitment_Replay Square_Sequence_192_Core_Completeness
 begin
 
 section \<open>Concrete honest header in the RO-absorbing experiment\<close>
@@ -114,8 +118,8 @@ lemma square_ro_header_controlled:
   by (simp_all add: square_ro_header_callbacks_def square_ro_trace_root_hash_only s.hash_only_ro.Pure)
 
 lemma square_ro_header_reconstruction:
-  assumes out: "Some (data,t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
+  assumes out: "Some (data,t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
   shows "wp (s.shadow_header square_ro_header_callbacks 0) Q u = Q (Some (data,u))"
   using s.shadow_header_replay[OF square_ro_header_controlled(1)
@@ -123,7 +127,7 @@ lemma square_ro_header_reconstruction:
   by (simp add: s.adversary_initial_state_def)
 
 lemma square_ro_header_no_failure:
-  "None \<notin> dom (dist (execute (s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state))"
+  "None \<notin> set_pmf ((s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
   by (rule s.ro_header_no_failure[OF square_ro_header_controlled(1)
     square_ro_header_controlled(2) square_ro_header_controlled(3)])
 
@@ -183,14 +187,14 @@ lemma square_ro_frontier_header:
     (simp_all add: square_ro_frontier_callbacks_def)
 
 lemma square_ro_first_composition_reconstruction:
-  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
   shows "wp square_ro_first_composition_root Q u =
     wp (protocol_create (p.cp_eval as) \<bind> (\<lambda>tree. return (value tree))) Q u"
 proof -
-  have p: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
+  have p: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
     using prefix square_ro_frontier_header by simp
   have h: "wp (s.shadow_header square_ro_header_callbacks 0) F u =
     F (Some ((fr,rs,bs,ffinal,as),u))" for F
@@ -199,14 +203,14 @@ proof -
 qed
 
 lemma square_ro_zero_composition_reconstruction:
-  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
   shows "wp square_ro_zero_composition_final Q u =
     Q (Some (hd (p.cp_eval as),u))"
 proof -
-  have p: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
+  have p: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
     using prefix square_ro_frontier_header by simp
   have h: "wp (s.shadow_header square_ro_header_callbacks 0) F u =
     F (Some ((fr,rs,bs,ffinal,as),u))" for F
@@ -278,13 +282,11 @@ qed
 
 lemma square_ro_frontier_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-  shows "None \<notin> dom (dist (execute
-    (s.ro_composition_frontier square_ro_frontier_callbacks) s.adversary_initial_state))"
+  shows "None \<notin> set_pmf ((s.ro_composition_frontier square_ro_frontier_callbacks) s.adversary_initial_state)"
 proof -
-  have branch: "None \<notin> dom (dist (execute
-    (if ceil_log (stark_mod_ring_decode dg+1)=0
+  have branch: "None \<notin> set_pmf ((if ceil_log (stark_mod_ring_decode dg+1)=0
      then composition_final_stage square_ro_frontier_callbacks dg []
-     else composition_fri_root_stage square_ro_frontier_callbacks dg 0 []) u))" for dg u
+     else composition_fri_root_stage square_ro_frontier_callbacks dg 0 []) u)" for dg u
     by (cases "stark_mod_ring_decode dg=0")
       (simp_all add: square_ro_frontier_callbacks_def ceil_log_def
         s.hash_only_ro_no_failure[OF square_ro_first_composition_hash_only]
@@ -326,12 +328,12 @@ lemma square_ro_frontier_callback_budgets:
 
 
 lemma square_ro_actual_header_lengths:
-  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
   shows "length bs=10 \<and> length as=3 \<and> degree (square_ro_fold_poly p.f bs)=0"
 proof -
-  have h: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
+  have h: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_header_callbacks) s.adversary_initial_state)"
     using prefix square_ro_frontier_header by simp
   have lengths: "length bs=10 \<and> length as=3"
     using s.ro_header_output_lengths[OF square_ro_header_controlled(2) h]
@@ -340,9 +342,9 @@ proof -
 qed
 
 lemma square_ro_first_composition_after_degree:
-  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
-    and rec: "Some ((),u) \<in> set_dist (execute (s.ro_record_staged_message dg) t)"
+  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
+    and rec: "Some ((),u) \<in> set_pmf ((s.ro_record_staged_message dg) t)"
   shows "wp (composition_fri_root_stage square_ro_frontier_callbacks dg 0 []) Q u =
     wp (protocol_create (p.cp_eval as) \<bind> (\<lambda>tree. return (value tree))) Q u"
   using square_ro_first_composition_reconstruction[OF prefix, of u Q]
@@ -350,33 +352,36 @@ lemma square_ro_first_composition_after_degree:
   by (simp add: square_ro_frontier_callbacks_def)
 
 lemma square_ro_first_composition_authenticated:
-  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_dist
-    (execute (s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
+  assumes prefix: "Some ((fr,rs,bs,ffinal,as),t) \<in> set_pmf
+    ((s.ro_header_prefix square_ro_frontier_callbacks) s.adversary_initial_state)"
     and ext: "t \<le> u"
   shows "wp_event square_ro_first_composition_root
     (\<lambda>out. case out of None \<Rightarrow> False | Some (r,v) \<Rightarrow>
       u \<le> v \<and> (\<exists>tree. protocol_created_tree (p.cp_eval as) tree v \<and> value tree=r)) u = 1"
 proof -
-  have nf: "None \<notin> dom (dist (execute (protocol_create (p.cp_eval as)) u))"
+  have nf: "None \<notin> set_pmf ((protocol_create (p.cp_eval as)) u)"
     by (rule s.hash_only_ro_no_failure[OF s.hash_only_ro_protocol_create])
-  show ?thesis
-    unfolding wp_event_def
+  have one: "wp square_ro_first_composition_root
+    (\<lambda>out. if (case out of None \<Rightarrow> False | Some(r,v) \<Rightarrow>
+      u \<le> v \<and> (\<exists>tree. protocol_created_tree (p.cp_eval as) tree v \<and> value tree=r))
+      then 1 else 0) u = 1"
     apply (subst square_ro_first_composition_reconstruction[OF prefix ext])
     apply (simp only: wp_bind wp_return)
-    unfolding wp_def
-    apply (rule dist_expect_eq_1)
+    apply (rule wp_eq_const_on_support)
     subgoal for out
     proof -
-      assume member: "out \<in> dom (dist (execute (protocol_create (p.cp_eval as)) u))"
+      assume member: "out \<in> set_pmf ((protocol_create (p.cp_eval as)) u)"
       obtain tree v where out: "out=Some (tree,v)"
         using member nf by (cases out) auto
-      have support: "Some (tree,v) \<in> set_dist (execute (protocol_create (p.cp_eval as)) u)"
-        using member out by (simp add: set_dist_def)
+      have support: "Some (tree,v) \<in> set_pmf ((protocol_create (p.cp_eval as)) u)"
+        using member out by simp
       have good: "u \<le> v \<and> protocol_created_tree (p.cp_eval as) tree v"
         by (rule protocol_create_outcome[OF support])
       show ?thesis using out good by auto
     qed
     done
+  show ?thesis using one
+    by (simp only: wp_event_expectation[symmetric] ennreal_eq_1)
 qed
 
 

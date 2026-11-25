@@ -1,5 +1,8 @@
-(* Title: Stark/Soundness_Square_Prefix_Budgets.thy
-   License: BSD-3-Clause *)
+(*  Title:      Soundness_Square_Prefix_Budgets.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory Soundness_Square_Prefix_Budgets
   imports Soundness_Square_Budget_Counts
@@ -33,9 +36,9 @@ proof -
     by (simp add: staged_trace_fri_search_queries_def square_early_budget_def)
   show head: "ro_checked_staged_query_head_hash_query_budget_for budgets =
       square_early_budget budgets + square_middle_budget budgets + 50"
-    using ro_checked_staged_query_head_plus_opening_budget[of budgets]
-      square_budget_partition[of budgets] md
-    unfolding square_opening_budget_def[symmetric] by arith
+    using square_trace_budget_split[of budgets] md
+    unfolding ro_checked_staged_query_head_hash_query_budget_for_def
+      square_early_budget_def square_middle_budget_def by arith
   have nonempty: "0<ceil_log clength" using md by simp
   note split=ro_checked_staged_query_head_budget_split[OF nonempty wf]
   show after: "ro_checked_staged_after_first_root_hash_query_budget_for budgets =

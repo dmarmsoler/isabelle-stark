@@ -1,0 +1,122 @@
+\documentclass[11pt,a4paper]{scrartcl}
+\usepackage[T1]{fontenc}
+\usepackage{isabelle,isabellesym}
+\usepackage{pdfsetup}
+\usepackage{newunicodechar}
+\newunicodechar{’}{\textquoteright}
+\urlstyle{rm}
+\isabellestyle{it}
+% Generated proof text keeps its font and gains legal wrapping points.
+\let\starkisastyle\isastyle
+\let\starkunderscore\isacharunderscore
+\let\starkdot\isachardot
+\let\starkslash\isacharslash
+\renewcommand{\isastyle}{%
+  \starkisastyle\raggedright
+  \def\isacharunderscore{\starkunderscore\allowbreak}%
+  \def\isachardot{\starkdot\allowbreak}%
+  \def\isacharslash{\starkslash\allowbreak}}
+% Four-digit page references need more than the default contents number box.
+\DeclareTOCStyleEntries[pagenumberwidth=3em]{tocline}{section,subsection,subsubsection}
+\renewcommand{\isamarkupchapter}[1]{\section{#1}}
+\renewcommand{\isamarkupsection}[1]{\subsection{#1}}
+\renewcommand{\isamarkupsubsection}[1]{\subsubsection{#1}}
+\renewcommand{\isamarkupsubsubsection}[1]{\paragraph{#1}}
+\usepackage[strings]{underscore}
+\begin{document}
+\title{Isabelle/STARK: Proofs for the Native Probability Development}
+\author{Diego Marmsoler}
+\publishers{University of Exeter}
+\maketitle
+\begin{abstract}
+This document contains the generated Isabelle theory text for the retained
+mathematical libraries, protocol, completeness proof and supported 192-bit
+square-sequence soundness profile. The formal results concern the stated
+classical, typed random-oracle model. They do not establish zero knowledge,
+quantum random-oracle security or security of a concrete hash implementation.
+The deterministic runtime and the unchanged historical CSF manuscript are
+separate artifacts. See PUBLICATION.md and REPRODUCING.md for the selected
+statements and reproduction boundary.
+\end{abstract}
+\tableofcontents
+\parindent 0pt\parskip 0.5ex
+
+\section{Independent algebra and FRI mathematics}
+\input{Code_Proximity}
+\subsection{Dyadic arithmetic}
+\input{Dyadic_Arithmetic}
+\input{Affine_Challenge_Bounds}
+\input{Affine_Polynomial_Reconstruction}
+\input{Binary_Correlated_Agreement}
+\input{Finite_Code_Distance}
+\input{Modulo_Arithmetic}
+\input{Multiround_Fold_Soundness}
+\input{Paired_Fold_Soundness}
+\input{Polynomial_Evaluation_Codes}
+\input{Polynomial_Parity}
+\subsection{Indexed lists}
+\input{Indexed_Lists}
+\input{Constraint_Composition_Algebra}
+\input{Cyclic_Power_Domains}
+\input{Polynomial_Root_Products}
+
+\section{Independent probability and execution}
+\input{Cached_Oracle}
+\input{Conditional_Probability}
+\input{Finite_Path_Scores}
+\input{Guarded_Potential_Accounting}
+\subsection{Native state interface}
+\input{Native_State_Interface}
+\input{Relation_Evidence}
+\input{Replay_Mixtures}
+\input{Replay_Reduction}
+\input{State_Iteration_Evidence}
+\input{State_Probability_Bounds}
+\input{State_Relation_Bounds}
+\input{Supported_State_Iteration}
+\input{Uniform_Oracle_Bounds}
+
+\section{Deterministic evidence and Merkle certificates}
+\input{Certified_Challenge_Fibers}
+\input{Finite_Map_Evidence}
+\input{Lookup_Path_Collision}
+\input{Lookup_Path_Transport}
+
+\section{CryptHOL replay, accounting and Merkle reduction}
+\input{Adaptive_Replay_Reduction}
+\input{Logged_Oracle_Execution}
+\input{Merkle_Collision_Reduction}
+\input{Oracle_Replay}
+\input{Stateful_Oracle_Accounting}
+
+\section{Core protocol}
+\input{Channel_Core}
+\input{Galois_Field_5}
+\input{Hash_Monad}
+\input{Merkle_Tree}
+\input{Prob_Monad}
+\input{Stark}
+
+\section{Polynomial compatibility bridge}
+\input{Polynomial_Root_Product_Bridge}
+
+\section{Completeness}
+\input{Completeness_Algebra}
+\input{Completeness_Core}
+\input{Completeness_FRI}
+\input{Completeness_Query}
+\input{Completeness_Replay}
+\input{Completeness_Transcript}
+\input{Completeness_Verifier}
+
+\section{Certified field and square workload}
+\input{Prime_192_Replay}
+\input{Prime_192_Certificate}
+\input{Prime_Field_192}
+\input{Prime_Field_Bridge}
+\input{Square_Sequence}
+\input{Square_Sequence_Workload}
+
+\section{Concrete soundness, Fiat--Shamir and publication statements}
+\input{stark-theories}
+\end{document}

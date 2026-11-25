@@ -1,6 +1,10 @@
-(*  License: BSD-3-Clause *)
+(*  Title:      RO_Honest_Verifier_Openings.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 theory RO_Honest_Verifier_Openings
- imports "Stark.RO_Honest_Verifier_Replay" "Stark.RO_Honest_Opening_Chunks"
+ imports "Stark.RO_Honest_Execution_Replay" "Stark.RO_Honest_Opening_Chunks"
 begin
 
 section \<open>Failure-Sensitive Honest Opening Checks\<close>

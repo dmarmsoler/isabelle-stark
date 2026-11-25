@@ -1,12 +1,19 @@
+(*  Title:      Soundness_FRI_Conditioned_Explicit_All_Rounds_Bound.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Explicit_All_Rounds_Bound
-  imports Stark.Soundness_FRI_Conditioned_Explicit_Zero_Round_Parameter_Bound
+  imports
+  "Stark.Soundness_FRI_Conditioned_Explicit_Zero_Round_Parameter_Bound"
 begin
 
 context soundness
 begin
 
 definition ro_absorb_checked_staged_conditioned_explicit_parameter_error
-  :: "staged_budgets \<Rightarrow> prob"
+  :: "staged_budgets \<Rightarrow> real"
 where
   "ro_absorb_checked_staged_conditioned_explicit_parameter_error budgets =
     (if ceil_log clength = 0
@@ -57,4 +64,5 @@ next
 qed
 
 end
+
 end

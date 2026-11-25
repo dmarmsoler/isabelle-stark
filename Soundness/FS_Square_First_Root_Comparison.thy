@@ -1,3 +1,9 @@
+(*  Title:      FS_Square_First_Root_Comparison.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory FS_Square_First_Root_Comparison
  imports "Stark.FS_Square_First_Root_Ledger" "Stark.FS_Square_Prefix_Ledger"
 begin

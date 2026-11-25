@@ -1,17 +1,17 @@
+(*  Title:      Soundness_FRI_Correlated_Agreement_Actual_Query.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Correlated_Agreement_Actual_Query
- imports Stark.Soundness_FRI_Correlated_Agreement_Guarded_Rectangles
-   Stark.Soundness_FRI_Correlated_Agreement_Accepted_Chains
+ imports
+  "Stark.Soundness_FRI_Correlated_Agreement_Guarded_Rectangles" "Stark.Soundness_FRI_Correlated_Agreement_Parameter_Gate" "Stark.Soundness_FRI_Correlated_Agreement_Accepted_Chains"
 begin
-section \<open>Adaptive probabilities for actual correlated-agreement queries\<close>
-text \<open>
-  The query families depend only on head data and the guarded pre-query state.
-  Trace and composition probabilities are added, not replaced by a maximum.
-  The exact raw modulo envelope and staged attacker budget remain unchanged.
-  A zero-fold composition candidate has zero distance and cannot enter the far branch.
-\<close>
 
 context soundness
 begin
+
 definition fri_mca_residual_query_indices ::
  "nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> ('f \<times> 'f list \<times> 'f) \<Rightarrow> 'f protocol_channel \<Rightarrow>
    'f staged_proof_data \<Rightarrow> 'f protocol_channel \<Rightarrow> nat set" where
@@ -113,7 +113,7 @@ lemma fri_mca_residual_actual_if_member:
  assumes wf: "staged_budget_wellformed budgets"
    and controlled: "staged_adversary_controlled budgets A"
    and outcome: "Some (((prefix, prefix_state), data, query_start, raws, query_states), attacker_state) \<in>
-       set_dist (execute (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
+       set_pmf ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
          adversary_initial_state)"
    and none: "\<not> hash_map_new_output_hit
      (fri_checked_builder_merkle_targets data query_start) query_start attacker_state"
@@ -138,7 +138,7 @@ definition fri_mca_combined_query_lists where
     fri_mca_residual_query_lists N rT True prefix prefix_state data s \<union>
     fri_mca_residual_query_lists N rC False prefix prefix_state data s"
 
-definition ro_mca_combined_rectangle_error :: "nat \<Rightarrow> nat \<Rightarrow> staged_budgets \<Rightarrow> prob" where
+definition ro_mca_combined_rectangle_error :: "nat \<Rightarrow> nat \<Rightarrow> staged_budgets \<Rightarrow> real" where
  "ro_mca_combined_rectangle_error rT rC budgets =
     ro_mca_rectangle_error (fri_mca_residual_branch_bound rT True) budgets +
     ro_mca_rectangle_error (fri_mca_residual_branch_bound rC False) budgets"
@@ -168,9 +168,9 @@ lemma fri_mca_trace_far_actual:
    and nonempty: "0 < ceil_log clength"
    and builder_out:
      "Some (((prefix, prefix_state), data, query_start, raws, query_states), attacker_state) \<in>
-       set_dist (execute (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
+       set_pmf ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
          adversary_initial_state)"
-   and verifier_out: "Some (results, final_state) \<in> set_dist (execute ro_verify_monad
+   and verifier_out: "Some (results, final_state) \<in> set_pmf (ro_verify_monad
      (verifier_state_from_adversary attacker_state (staged_proof_transcript data)))"
    and final_clean: "\<not> hash_map_output_collision final_state"
    and ep: "clength*scale=2^N"
@@ -222,9 +222,9 @@ lemma fri_mca_composition_far_actual:
    and nonempty: "0 < ceil_log clength"
    and builder_out:
      "Some (((prefix, prefix_state), data, query_start, raws, query_states), attacker_state) \<in>
-       set_dist (execute (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
+       set_pmf ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
          adversary_initial_state)"
-   and verifier_out: "Some (results, final_state) \<in> set_dist (execute ro_verify_monad
+   and verifier_out: "Some (results, final_state) \<in> set_pmf (ro_verify_monad
      (verifier_state_from_adversary attacker_state (staged_proof_transcript data)))"
    and final_clean: "\<not> hash_map_output_collision final_state"
    and ep: "clength*scale=2^N"
@@ -277,4 +277,5 @@ proof -
 qed
 
 end
+
 end

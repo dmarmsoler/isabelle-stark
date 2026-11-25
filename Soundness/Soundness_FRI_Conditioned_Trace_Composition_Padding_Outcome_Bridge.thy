@@ -1,7 +1,12 @@
+(*  Title:      Soundness_FRI_Conditioned_Trace_Composition_Padding_Outcome_Bridge.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Trace_Composition_Padding_Outcome_Bridge
   imports
-    Stark.Soundness_FRI_Conditioned_Trace_Composition_Padding_Relation
-    Stark.Soundness_FRI_Conditioned_Composition_Outcome_Bridge
+  "Stark.Soundness_FRI_Conditioned_Trace_Composition_Padding_Relation" "Stark.Soundness_FRI_Conditioned_Composition_Outcome_Bridge"
 begin
 
 context soundness
@@ -112,39 +117,15 @@ proof -
   have original_final:
       "conceptual_table ?final (staged_trace_root data) (scale * clength) =
        conceptual_table prefix_state (staged_trace_root data) (scale * clength)"
-  proof -
-    have A:
-        "conceptual_table ?final (staged_trace_root data) (scale * clength) =
-          conceptual_table attacker_state (staged_trace_root data)
-            (scale * clength)"
-      by (rule conceptual_table_cong_hash_map[OF final_map])
-    have B:
-        "conceptual_table attacker_state (staged_trace_root data)
-            (scale * clength) =
-          conceptual_table prefix_state (staged_trace_root data)
-            (scale * clength)"
-      by (rule conceptual_table_prefix_stable_if_no_target[
-        OF prefix_ext no_original])
-    show ?thesis using A B by simp
-  qed
+    by (rule conceptual_table_cong_extension_no_target[
+      OF final_map prefix_ext no_original])
   have first_final:
       "first_trace_fri_root_prefix_first_table
           (staged_trace_root data, [], ?selected) ?final =
         first_trace_fri_root_prefix_first_table prefix prefix_state"
-  proof -
-    have A:
-        "conceptual_table ?final ?selected (scale * clength) =
-          conceptual_table attacker_state ?selected (scale * clength)"
-      by (rule conceptual_table_cong_hash_map[OF final_map])
-    have B:
-        "conceptual_table attacker_state ?selected (scale * clength) =
-          conceptual_table prefix_state ?selected (scale * clength)"
-      by (rule conceptual_table_prefix_stable_if_no_target[
-        OF prefix_ext no_selected])
-    show ?thesis
-      unfolding first_trace_fri_root_prefix_first_table_def prefix_eq
-      using A B by simp
-  qed
+    unfolding first_trace_fri_root_prefix_first_table_def prefix_eq
+    using conceptual_table_cong_extension_no_target[
+      OF final_map prefix_ext no_selected] by simp
   have composition_final:
       "ro_actual_query_composition_candidate
           (ro_trace_composition_header_data (staged_trace_root data)
@@ -153,36 +134,11 @@ proof -
             (staged_composition_fri_roots data)
             (staged_composition_final data)) ?final =
         ro_actual_query_composition_candidate data query_start"
-  proof (cases "staged_composition_fri_roots data = []")
-    case True
-    then show ?thesis
-      unfolding ro_actual_query_composition_candidate_def by simp
-  next
-    case False
-    have no_composition:
-        "\<not> hash_map_new_output_hit
-          (merkle_prefix_path_targets
-            {hd (staged_composition_fri_roots data)} query_start)
-          query_start attacker_state"
-      using no_composition_merkle False
-      unfolding ro_actual_query_composition_prefix_targets_def by simp
-    have A:
-        "conceptual_table ?final
-            (hd (staged_composition_fri_roots data)) (scale * clength) =
-          conceptual_table attacker_state
-            (hd (staged_composition_fri_roots data)) (scale * clength)"
-      by (rule conceptual_table_cong_hash_map[OF final_map])
-    have B:
-        "conceptual_table attacker_state
-            (hd (staged_composition_fri_roots data)) (scale * clength) =
-          conceptual_table query_start
-            (hd (staged_composition_fri_roots data)) (scale * clength)"
-      by (rule conceptual_table_prefix_stable_if_no_target[
-        OF query_start_ext no_composition])
-    show ?thesis
-      unfolding ro_actual_query_composition_candidate_def
-      using False A B by simp
-  qed
+    by (rule trans[OF _
+          ro_actual_query_composition_candidate_stable_if_no_target[
+            OF query_start_ext no_composition_merkle]])
+      (rule ro_actual_query_composition_candidate_cong_tables;
+        simp add: conceptual_table_cong_hash_map[OF final_map])
   have query_lists_final:
       "map (\<lambda>raw. index (to_nat raw)) raws \<in>
         ro_trace_composition_padding_header_query_lists
@@ -224,13 +180,12 @@ lemma
     and nonempty: "0 < ceil_log clength"
     and builder_out:
       "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
-          attacker_state)) \<in> set_dist
-        (execute
-          (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
+          attacker_state)) \<in> set_pmf
+        ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A)
           adversary_initial_state)"
     and verifier_out:
-      "Some (results, final_state) \<in> set_dist
-        (execute ro_verify_monad
+      "Some (results, final_state) \<in> set_pmf
+        (ro_verify_monad
           (verifier_state_from_adversary attacker_state
             (staged_proof_transcript data)))"
     and final_clean: "\<not> hash_map_output_collision final_state"
@@ -278,32 +233,18 @@ proof -
       "map (\<lambda>raw. index (to_nat raw)) raws \<in>
         ro_actual_query_trace_composition_accepted_query_lists
           prefix prefix_state data query_start"
-    have original_out:
-        "Some (data, attacker_state) \<in>
-          set_dist (execute (ro_checked_staged_transcript_program A)
-            adversary_initial_state)"
-      by (rule
-        ro_checked_staged_transcript_program_with_first_root_projection_outcome[
-          OF nonempty builder_out])
-    have attacker_verifier_ext:
-        "attacker_state \<le> verifier_state_from_adversary attacker_state
-          (staged_proof_transcript data)"
-      by (rule hash_extends_verifier_state_from_adversary_right)
-        (rule hash_ext_refl)
-    have verifier_final_ext:
-        "verifier_state_from_adversary attacker_state
-            (staged_proof_transcript data) \<le> final_state"
-      using ro_checked_staged_transcript_program_ro_verify_monad_sync[
-        OF wf controlled original_out verifier_out] by blast
     have attacker_final_ext: "attacker_state \<le> final_state"
-      by (rule hash_ext_trans[OF attacker_verifier_ext verifier_final_ext])
-    have attacker_clean: "\<not> hash_map_output_collision attacker_state"
-    proof
-      assume collision: "hash_map_output_collision attacker_state"
-      have "hash_map_output_collision final_state"
-        by (rule hash_map_output_collision_mono[OF collision attacker_final_ext])
-      then show False using final_clean by contradiction
-    qed
+      and attacker_clean: "\<not> hash_map_output_collision attacker_state"
+      and shape:
+        "length (staged_trace_fri_roots data) = ceil_log clength \<and>
+         length (staged_alphas data) = length spec \<and>
+         length (staged_composition_fri_roots data) =
+           ceil_log (to_nat (staged_degree data) + 1) \<and>
+         length (staged_query_chunks data) = rounds"
+      and degree_bound: "to_nat (staged_degree data) \<le> maxDegree"
+      using ro_absorb_checked_staged_actual_query_execution_evidenceE[
+        OF wf controlled builder_out verifier_out final_clean]
+      by blast+
     have outcome_props:
         "length raws = rounds \<and> query_start \<le> attacker_state \<and>
          (\<forall>j < rounds.
@@ -325,25 +266,13 @@ proof -
                (PState (query_states ! j))) = Some (raws ! j))"
       using ro_checked_staged_transcript_program_with_query_witnesses_outcome[
         OF wf controlled
-          ro_checked_staged_transcript_program_with_first_root_witnesses_projection_outcome[
-            OF nonempty builder_out]]
+          ro_checked_staged_transcript_program_with_first_root_witnesses_projection_outcome_all_rounds[
+            OF builder_out]]
       by blast
     have good_fields:
         "prefix_state \<le> attacker_state \<and> PQueryCounter query_start = 0"
       using ro_checked_staged_transcript_program_with_first_root_good_fields[
         OF wf controlled nonempty builder_out] by blast
-    have shape:
-        "length (staged_trace_fri_roots data) = ceil_log clength \<and>
-         length (staged_alphas data) = length spec \<and>
-         length (staged_composition_fri_roots data) =
-           ceil_log (to_nat (staged_degree data) + 1) \<and>
-         length (staged_query_chunks data) = rounds"
-      using ro_checked_staged_transcript_program_outcome_shape[OF original_out]
-      by blast
-    have degree_bound: "to_nat (staged_degree data) \<le> maxDegree"
-      using ro_absorb_checked_staged_first_root_actual_query_accepted_evidence[
-        OF wf controlled nonempty builder_out verifier_out final_clean]
-      by blast
     have rounds_pos: "0 < rounds" by (rule rounds_positive)
     have chains:
         "prefix =
@@ -487,4 +416,5 @@ proof -
 qed
 
 end
+
 end

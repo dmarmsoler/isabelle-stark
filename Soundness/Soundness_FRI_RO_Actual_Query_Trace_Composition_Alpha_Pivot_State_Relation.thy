@@ -1,5 +1,13 @@
+(*  Title:      Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_State_Relation.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_State_Relation
-  imports Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_Fiber
+  imports
+  "Stark.Soundness_FRI_First_Root_Actual_Agreement" "Stark.Staged_Security_Experiment_RO_Query_Round_Replay" "Stark.Soundness_Staged_Query" "Stark.Soundness_FRI_First_Root_RO_State_Relation" "Stark.Controlled_RO_State_Relation" "Stark.Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_Fiber"
+  "Deterministic_Evidence.Certified_Challenge_Fibers"
 begin
 
 context soundness
@@ -56,39 +64,12 @@ lemma alpha_challenge_state_values_subset_image:
       (\<lambda>k. case k of AlphaChallenge c st \<Rightarrow> st | _ \<Rightarrow> 0)
       (fmdom' M)"
   unfolding alpha_challenge_state_values_def
-proof
-  fix st
-  assume "st \<in> {st. \<exists>c out.
-    fmlookup M (AlphaChallenge c st) = Some out}"
-  then obtain c out where
-    lookup: "fmlookup M (AlphaChallenge c st) = Some out"
-    by blast
-  have dom: "AlphaChallenge c st \<in> fmdom' M"
-    using lookup by (simp add: fmlookup_dom'_iff)
-  show "st \<in> Set.image
-    (\<lambda>k. case k of AlphaChallenge c st \<Rightarrow> st | _ \<Rightarrow> 0)
-    (fmdom' M)"
-    by (rule image_eqI[OF _ dom]) simp
-qed
-
-lemma finite_alpha_challenge_state_values[simp]:
-  "finite (alpha_challenge_state_values M)"
-  by (rule finite_subset[OF alpha_challenge_state_values_subset_image])
-    simp
+  by (force intro!: image_eqI[where x="AlphaChallenge _ _"]
+      simp: fmlookup_dom'_iff)
 
 lemma card_alpha_challenge_state_values_le:
   "card (alpha_challenge_state_values M) \<le> card (fmdom' M)"
-proof -
-  have "card (alpha_challenge_state_values M) \<le>
-      card (Set.image
-        (\<lambda>k. case k of AlphaChallenge c st \<Rightarrow> st | _ \<Rightarrow> 0)
-        (fmdom' M))"
-    by (rule card_mono)
-      (simp_all add: alpha_challenge_state_values_subset_image)
-  also have "... \<le> card (fmdom' M)"
-    by (rule card_image_le) simp
-  finally show ?thesis .
-qed
+by (rule surj_card_le[OF _ alpha_challenge_state_values_subset_image]) simp
 
 definition alpha_pivot_relation_drift_targets
   :: "(('f protocol_hash_input, 'f) fmap) \<Rightarrow>
@@ -123,7 +104,6 @@ proof -
   show ?thesis
     by (rule order_trans[OF union]) (use first alpha in simp)
 qed
-
 
 definition alpha_pivot_trace_root
 where
@@ -210,35 +190,6 @@ lemma alpha_pivot_absorbed_query_relationD:
   unfolding alpha_pivot_absorbed_query_relation_def Let_def
   by blast
 
-lemma fixed_length_header_fields_eq:
-  assumes roots_len: "length roots = n"
-    and roots0_len: "length roots0 = n"
-    and eq:
-      "[fr] @ roots @ [final] = [fr0] @ roots0 @ [final0]"
-  shows "fr = fr0 \<and> roots = roots0 \<and> final = final0"
-proof -
-  have fr_eq: "fr = fr0"
-    using eq by simp
-  have roots_eq:
-      "take n (tl ([fr] @ roots @ [final])) =
-       take n (tl ([fr0] @ roots0 @ [final0]))"
-    using eq by simp
-  have roots_take: "take n (tl ([fr] @ roots @ [final])) = roots"
-    using roots_len by simp
-  have roots0_take:
-      "take n (tl ([fr0] @ roots0 @ [final0])) = roots0"
-    using roots0_len by simp
-  have rr: "roots = roots0"
-    using roots_eq roots_take roots0_take by simp
-  have final_eq:
-      "last ([fr] @ roots @ [final]) =
-       last ([fr0] @ roots0 @ [final0])"
-    using eq by simp
-  show ?thesis
-    using fr_eq rr final_eq by simp
-qed
-
-
 lemma ro_absorb_lookup_chain_alpha_challenge_update[simp]:
   "ro_absorb_lookup_chain
       (channel_for_hash_map (fmupd (AlphaChallenge c ast) y M))
@@ -316,280 +267,243 @@ next
     by simp
 qed
 
+text \<open>Typed alpha certificates share their raw table before either the identity or decoded view is applied.\<close>
+
+lemma alpha_pivot_certificate_coherent:
+  assumes clean0: "\<not>hash_map_output_collision (channel_for_hash_map (fmupd x value_ref M))"
+    and no_initial0: "PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map (fmupd x value_ref M))"
+    and trace_len0: "length roots_ref = ceil_log clength"
+    and header_chain0: "ro_absorb_lookup_chain (channel_for_hash_map (fmupd x value_ref M))
+      (PState adversary_initial_state) ([root_ref] @ roots_ref @ [terminal_ref]) start_ref"
+    and alpha_chain0: "ro_alpha_lookup_prefix (fmupd x value_ref M) counter start_ref prefix_ref state_ref"
+    and x0: "x = AlphaChallenge (counter + length prefix_ref) state_ref"
+    and trace_len: "length trace_roots = ceil_log clength"
+    and header_chain: "ro_absorb_lookup_chain (channel_for_hash_map (fmupd x y M))
+      (PState adversary_initial_state) ([fr] @ trace_roots @ [trace_final]) alpha_start"
+    and alpha_chain: "ro_alpha_lookup_prefix (fmupd x y M) counter alpha_start alpha_prefix pivot_state"
+    and x_eq: "x = AlphaChallenge (counter + length alpha_prefix) pivot_state"
+  shows "fr=root_ref \<and> trace_roots=roots_ref \<and> trace_final=terminal_ref \<and> alpha_prefix=prefix_ref"
+    and "alpha_pivot_trace_table (fmupd x y M) fr trace_roots =
+      alpha_pivot_trace_table (fmupd x value_ref M) root_ref roots_ref"
+proof -
+  have prefix_len_eq: "length alpha_prefix = length prefix_ref"
+    and pivot_state_eq: "pivot_state = state_ref"
+    using x_eq x0 by simp_all
+  have header_chain_base:
+      "ro_absorb_lookup_chain (channel_for_hash_map M)
+        (PState adversary_initial_state)
+        ([fr] @ trace_roots @ [trace_final]) alpha_start"
+    using header_chain unfolding x_eq
+    by (simp only: ro_absorb_lookup_chain_alpha_challenge_update)
+  have header_chain_ref:
+      "ro_absorb_lookup_chain
+        (channel_for_hash_map (fmupd x value_ref M))
+        (PState adversary_initial_state)
+        ([fr] @ trace_roots @ [trace_final]) alpha_start"
+    using header_chain_base unfolding x0
+    by (simp only: ro_absorb_lookup_chain_alpha_challenge_update)
+  have alpha_chain_base:
+      "ro_alpha_lookup_prefix M
+        counter
+        alpha_start alpha_prefix pivot_state"
+  proof -
+    have updated:
+        "ro_alpha_lookup_prefix
+          (fmupd
+            (AlphaChallenge
+              (counter +
+                length alpha_prefix)
+              pivot_state)
+            y M)
+          counter
+          alpha_start alpha_prefix pivot_state"
+      using alpha_chain unfolding x_eq .
+    show ?thesis
+      by (rule iffD1[
+            OF ro_alpha_lookup_prefix_future_update[OF refl]])
+        (rule updated)
+  qed
+  have alpha_chain_ref:
+      "ro_alpha_lookup_prefix (fmupd x value_ref M)
+        counter
+        alpha_start alpha_prefix pivot_state"
+  proof -
+    have updated:
+        "ro_alpha_lookup_prefix
+          (fmupd
+            (AlphaChallenge
+              (counter +
+                length alpha_prefix)
+              state_ref)
+            value_ref M)
+          counter
+          alpha_start alpha_prefix pivot_state"
+      by (rule iffD2[
+            OF ro_alpha_lookup_prefix_future_update[OF refl]])
+        (rule alpha_chain_base)
+    show ?thesis
+      using updated unfolding x0 prefix_len_eq .
+  qed
+  have alpha_absorb:
+      "ro_absorb_lookup_chain
+        (channel_for_hash_map (fmupd x value_ref M))
+        alpha_start alpha_prefix pivot_state"
+    by (rule ro_alpha_lookup_prefix_absorb_lookup_chain[OF alpha_chain_ref])
+  have alpha_absorb0:
+      "ro_absorb_lookup_chain
+        (channel_for_hash_map (fmupd x value_ref M))
+        start_ref prefix_ref state_ref"
+    by (rule ro_alpha_lookup_prefix_absorb_lookup_chain[OF alpha_chain0])
+  have full:
+      "ro_absorb_lookup_chain
+        (channel_for_hash_map (fmupd x value_ref M))
+        (PState adversary_initial_state)
+        (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix)
+        pivot_state"
+    by (rule ro_absorb_lookup_chain_append[
+          OF header_chain_ref alpha_absorb])
+  have full0:
+      "ro_absorb_lookup_chain
+        (channel_for_hash_map (fmupd x value_ref M))
+        (PState adversary_initial_state)
+        (([root_ref] @ roots_ref @ [terminal_ref]) @ prefix_ref)
+        state_ref"
+    by (rule ro_absorb_lookup_chain_append[
+          OF header_chain0 alpha_absorb0])
+  have messages_eq:
+      "([fr] @ trace_roots @ [trace_final]) @ alpha_prefix =
+       ([root_ref] @ roots_ref @ [terminal_ref]) @ prefix_ref"
+    by (rule ro_absorb_lookup_chain_injective_if_clean_and_no_initial_target[
+          OF clean0 no_initial0])
+      (use full full0 pivot_state_eq in simp_all)
+  have header_eq:
+      "[fr] @ trace_roots @ [trace_final] =
+       [root_ref] @ roots_ref @ [terminal_ref]"
+  proof -
+    let ?n = "Suc (Suc (ceil_log clength))"
+    have take_eq:
+        "take ?n
+            (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
+         take ?n
+            (([root_ref] @ roots_ref @ [terminal_ref]) @ prefix_ref)"
+      by (rule arg_cong[where f="take ?n"])
+        (rule messages_eq)
+    have left_take:
+        "take ?n (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
+         [fr] @ trace_roots @ [trace_final]"
+      using trace_len by simp
+    have right_take:
+        "take ?n
+            (([root_ref] @ roots_ref @ [terminal_ref]) @ prefix_ref) =
+         [root_ref] @ roots_ref @ [terminal_ref]"
+      using trace_len0 by simp
+    show ?thesis
+      using take_eq left_take right_take by simp
+  qed
+  have fields_eq:
+      "fr = root_ref \<and> trace_roots = roots_ref \<and>
+       trace_final = terminal_ref"
+    by (rule fixed_length_fields_eq[
+          OF trace_len trace_len0 header_eq])
+  have prefix_eq: "alpha_prefix = prefix_ref"
+  proof -
+    let ?n = "Suc (Suc (ceil_log clength))"
+    have drop_eq:
+        "drop ?n
+            (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
+         drop ?n
+            (([root_ref] @ roots_ref @ [terminal_ref]) @ prefix_ref)"
+      by (rule arg_cong[where f="drop ?n"])
+        (rule messages_eq)
+    have left_drop:
+        "drop ?n
+            (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
+         alpha_prefix"
+      using trace_len by simp
+    have right_drop:
+        "drop ?n
+            (([root_ref] @ roots_ref @ [terminal_ref]) @ prefix_ref) =
+         prefix_ref"
+      using trace_len0 by simp
+    show ?thesis
+      using drop_eq left_drop right_drop by simp
+  qed
+  have table_eq:
+      "alpha_pivot_trace_table (fmupd x y M) fr trace_roots = alpha_pivot_trace_table (fmupd x value_ref M) root_ref roots_ref"
+    using fields_eq
+    unfolding x0 alpha_pivot_trace_table_def
+    by simp
+  show "fr=root_ref \<and> trace_roots=roots_ref \<and> trace_final=terminal_ref \<and> alpha_prefix=prefix_ref"
+    using fields_eq prefix_eq by blast
+  show "alpha_pivot_trace_table (fmupd x y M) fr trace_roots =
+      alpha_pivot_trace_table (fmupd x value_ref M) root_ref roots_ref" by (rule table_eq)
+qed
+lemma alpha_pivot_view_fiber_card_bound:
+  fixes V :: "'f list \<Rightarrow> 'f list"
+  assumes certificates: "\<And>y. y\<in>F \<Longrightarrow> \<exists>fr rs tf a pre state.
+      \<not>hash_map_output_collision (channel_for_hash_map (fmupd x y M)) \<and>
+      PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map (fmupd x y M)) \<and>
+      length rs=ceil_log clength \<and>
+      ro_absorb_lookup_chain (channel_for_hash_map (fmupd x y M))
+        (PState adversary_initial_state) ([fr]@rs@[tf]) a \<and>
+      ro_alpha_lookup_prefix (fmupd x y M) (PAlphaCounter adversary_initial_state) a pre state \<and>
+      x=AlphaChallenge (PAlphaCounter adversary_initial_state + length pre) state \<and>
+      y\<in>composition_trace_bad_alpha_pivot_values
+        (V (alpha_pivot_trace_table (fmupd x y M) fr rs)) pre"
+  shows "card F\<le>1"
+proof -
+  let ?C = "\<lambda>y (fr,rs,tf,a,pre,state).
+      \<not>hash_map_output_collision (channel_for_hash_map (fmupd x y M)) \<and>
+      PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map (fmupd x y M)) \<and>
+      length rs=ceil_log clength \<and>
+      ro_absorb_lookup_chain (channel_for_hash_map (fmupd x y M))
+        (PState adversary_initial_state) ([fr]@rs@[tf]) a \<and>
+      ro_alpha_lookup_prefix (fmupd x y M) (PAlphaCounter adversary_initial_state) a pre state \<and>
+      x=AlphaChallenge (PAlphaCounter adversary_initial_state + length pre) state"
+  let ?B = "\<lambda>y (fr,rs,tf,a,pre,state). composition_trace_bad_alpha_pivot_values
+      (V (alpha_pivot_trace_table (fmupd x y M) fr rs)) pre"
+  show ?thesis
+  proof (rule coherent_certificate_fiber_card_bound[where C="?C" and B="?B"])
+    show "\<And>y. y\<in>F \<Longrightarrow> \<exists>c. ?C y c \<and> y\<in>?B y c"
+      using certificates by force
+  next
+    fix v w c d
+    assume "v\<in>F" "w\<in>F" and c: "?C v c" and d: "?C w d"
+    obtain fr rs tf a pre state where ceq: "c=(fr,rs,tf,a,pre,state)" by (cases c) auto
+    obtain fr0 rs0 tf0 a0 pre0 state0 where deq: "d=(fr0,rs0,tf0,a0,pre0,state0)" by (cases d) auto
+    note agreement = alpha_pivot_certificate_coherent[
+      where M=M and x=x and y=v and value_ref=w
+        and fr=fr and trace_roots=rs and trace_final=tf and alpha_start=a
+        and alpha_prefix=pre and pivot_state=state
+        and root_ref=fr0 and roots_ref=rs0 and terminal_ref=tf0 and start_ref=a0
+        and prefix_ref=pre0 and state_ref=state0
+        and counter="PAlphaCounter adversary_initial_state"]
+    have fields: "fr=fr0 \<and> rs=rs0 \<and> tf=tf0 \<and> pre=pre0"
+      by (rule agreement(1); use c d in \<open>auto simp only: ceq deq prod.case\<close>)
+    have tables: "alpha_pivot_trace_table (fmupd x v M) fr rs =
+        alpha_pivot_trace_table (fmupd x w M) fr0 rs0"
+      by (rule agreement(2); use c d in \<open>auto simp only: ceq deq prod.case\<close>)
+    show "?B v c=?B w d" using fields tables by (simp add: ceq deq)
+  next
+    show "\<And>y c. y\<in>F \<Longrightarrow> ?C y c \<Longrightarrow> finite (?B y c)" by (auto split: prod.splits)
+  next
+    fix y c
+    assume "y\<in>F" "?C y c"
+    obtain fr rs tf a pre state where ceq: "c=(fr,rs,tf,a,pre,state)" by (cases c) auto
+    show "card (?B y c)\<le>1"
+      unfolding ceq prod.case by (rule composition_trace_bad_alpha_pivot_values_card_le_one)
+  qed
+qed
+
 lemma alpha_pivot_absorbed_query_relation_direct_fiber_card_bound:
   "card {y.
       hash_state_relation_direct_activation
         alpha_pivot_absorbed_query_relation M x y} \<le> 1"
-proof (cases "{y.
-    hash_state_relation_direct_activation
-      alpha_pivot_absorbed_query_relation M x y} = {}")
-  case True
-  then show ?thesis by simp
-next
-  case False
-  then obtain y0 where y0:
-      "hash_state_relation_direct_activation
-        alpha_pivot_absorbed_query_relation M x y0"
-    by blast
-  have rel0:
-      "alpha_pivot_absorbed_query_relation (fmupd x y0 M) x y0"
-    using y0
-    unfolding hash_state_relation_direct_activation_def
-      hash_state_relation_active_def
-    by blast
-  from alpha_pivot_absorbed_query_relationD[OF rel0]
-  obtain fr0 trace_roots0 trace_final0 alpha_start0 alpha_prefix0
-      pivot_state0 where
-    clean0:
-      "\<not> hash_map_output_collision
-        (channel_for_hash_map (fmupd x y0 M))"
-    and no_initial0:
-      "PState adversary_initial_state \<notin>
-        hash_map_output_values (channel_for_hash_map (fmupd x y0 M))"
-    and trace_len0: "length trace_roots0 = ceil_log clength"
-    and header_chain0:
-      "ro_absorb_lookup_chain
-        (channel_for_hash_map (fmupd x y0 M))
-        (PState adversary_initial_state)
-        ([fr0] @ trace_roots0 @ [trace_final0]) alpha_start0"
-    and alpha_chain0:
-      "ro_alpha_lookup_prefix (fmupd x y0 M)
-        (PAlphaCounter adversary_initial_state)
-        alpha_start0 alpha_prefix0 pivot_state0"
-    and pivot_len0:
-      "length alpha_prefix0 =
-        composition_alpha_pivot
-          (low_degree_trace_witness
-            (alpha_pivot_trace_table
-              (fmupd x y0 M) fr0 trace_roots0))"
-    and x0:
-      "x = AlphaChallenge
-        (PAlphaCounter adversary_initial_state + length alpha_prefix0)
-        pivot_state0"
-    and y0_mem:
-      "y0 \<in> composition_trace_bad_alpha_pivot_values
-        (alpha_pivot_trace_table (fmupd x y0 M) fr0 trace_roots0)
-        alpha_prefix0"
-    .
-  let ?T0 =
-    "alpha_pivot_trace_table (fmupd x y0 M) fr0 trace_roots0"
-  have subset:
-      "{y.
-        hash_state_relation_direct_activation
-          alpha_pivot_absorbed_query_relation M x y}
-        \<subseteq> composition_trace_bad_alpha_pivot_values ?T0 alpha_prefix0"
-  proof
-    fix y
-    assume y:
-      "y \<in> {y.
-        hash_state_relation_direct_activation
-          alpha_pivot_absorbed_query_relation M x y}"
-    have rely:
-        "alpha_pivot_absorbed_query_relation (fmupd x y M) x y"
-      using y
-      unfolding hash_state_relation_direct_activation_def
-        hash_state_relation_active_def
-      by blast
-    from alpha_pivot_absorbed_query_relationD[OF rely]
-    obtain fr trace_roots trace_final alpha_start alpha_prefix
-        pivot_state where
-      clean:
-        "\<not> hash_map_output_collision
-          (channel_for_hash_map (fmupd x y M))"
-      and no_initial:
-        "PState adversary_initial_state \<notin>
-          hash_map_output_values (channel_for_hash_map (fmupd x y M))"
-      and trace_len: "length trace_roots = ceil_log clength"
-      and header_chain:
-        "ro_absorb_lookup_chain
-          (channel_for_hash_map (fmupd x y M))
-          (PState adversary_initial_state)
-          ([fr] @ trace_roots @ [trace_final]) alpha_start"
-      and alpha_chain:
-        "ro_alpha_lookup_prefix (fmupd x y M)
-          (PAlphaCounter adversary_initial_state)
-          alpha_start alpha_prefix pivot_state"
-      and pivot_len:
-        "length alpha_prefix =
-          composition_alpha_pivot
-            (low_degree_trace_witness
-              (alpha_pivot_trace_table
-                (fmupd x y M) fr trace_roots))"
-      and x_eq:
-        "x = AlphaChallenge
-          (PAlphaCounter adversary_initial_state + length alpha_prefix)
-          pivot_state"
-      and y_mem:
-        "y \<in> composition_trace_bad_alpha_pivot_values
-          (alpha_pivot_trace_table (fmupd x y M) fr trace_roots)
-          alpha_prefix"
-      .
-    have prefix_len_eq: "length alpha_prefix = length alpha_prefix0"
-      and pivot_state_eq: "pivot_state = pivot_state0"
-      using x_eq x0 by simp_all
-    have header_chain_base:
-        "ro_absorb_lookup_chain (channel_for_hash_map M)
-          (PState adversary_initial_state)
-          ([fr] @ trace_roots @ [trace_final]) alpha_start"
-      using header_chain unfolding x_eq
-      by (simp only: ro_absorb_lookup_chain_alpha_challenge_update)
-    have header_chain_ref:
-        "ro_absorb_lookup_chain
-          (channel_for_hash_map (fmupd x y0 M))
-          (PState adversary_initial_state)
-          ([fr] @ trace_roots @ [trace_final]) alpha_start"
-      using header_chain_base unfolding x0
-      by (simp only: ro_absorb_lookup_chain_alpha_challenge_update)
-    have alpha_chain_base:
-        "ro_alpha_lookup_prefix M
-          (PAlphaCounter adversary_initial_state)
-          alpha_start alpha_prefix pivot_state"
-    proof -
-      have updated:
-          "ro_alpha_lookup_prefix
-            (fmupd
-              (AlphaChallenge
-                (PAlphaCounter adversary_initial_state +
-                  length alpha_prefix)
-                pivot_state)
-              y M)
-            (PAlphaCounter adversary_initial_state)
-            alpha_start alpha_prefix pivot_state"
-        using alpha_chain unfolding x_eq .
-      show ?thesis
-        by (rule iffD1[
-              OF ro_alpha_lookup_prefix_future_update[OF refl]])
-          (rule updated)
-    qed
-    have alpha_chain_ref:
-        "ro_alpha_lookup_prefix (fmupd x y0 M)
-          (PAlphaCounter adversary_initial_state)
-          alpha_start alpha_prefix pivot_state"
-    proof -
-      have updated:
-          "ro_alpha_lookup_prefix
-            (fmupd
-              (AlphaChallenge
-                (PAlphaCounter adversary_initial_state +
-                  length alpha_prefix)
-                pivot_state0)
-              y0 M)
-            (PAlphaCounter adversary_initial_state)
-            alpha_start alpha_prefix pivot_state"
-        by (rule iffD2[
-              OF ro_alpha_lookup_prefix_future_update[OF refl]])
-          (rule alpha_chain_base)
-      show ?thesis
-        using updated unfolding x0 prefix_len_eq .
-    qed
-    have alpha_absorb:
-        "ro_absorb_lookup_chain
-          (channel_for_hash_map (fmupd x y0 M))
-          alpha_start alpha_prefix pivot_state"
-      by (rule ro_alpha_lookup_prefix_absorb_lookup_chain[OF alpha_chain_ref])
-    have alpha_absorb0:
-        "ro_absorb_lookup_chain
-          (channel_for_hash_map (fmupd x y0 M))
-          alpha_start0 alpha_prefix0 pivot_state0"
-      by (rule ro_alpha_lookup_prefix_absorb_lookup_chain[OF alpha_chain0])
-    have full:
-        "ro_absorb_lookup_chain
-          (channel_for_hash_map (fmupd x y0 M))
-          (PState adversary_initial_state)
-          (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix)
-          pivot_state"
-      by (rule ro_absorb_lookup_chain_append[
-            OF header_chain_ref alpha_absorb])
-    have full0:
-        "ro_absorb_lookup_chain
-          (channel_for_hash_map (fmupd x y0 M))
-          (PState adversary_initial_state)
-          (([fr0] @ trace_roots0 @ [trace_final0]) @ alpha_prefix0)
-          pivot_state0"
-      by (rule ro_absorb_lookup_chain_append[
-            OF header_chain0 alpha_absorb0])
-    have messages_eq:
-        "([fr] @ trace_roots @ [trace_final]) @ alpha_prefix =
-         ([fr0] @ trace_roots0 @ [trace_final0]) @ alpha_prefix0"
-      by (rule ro_absorb_lookup_chain_injective_if_clean_and_no_initial_target[
-            OF clean0 no_initial0])
-        (use full full0 pivot_state_eq in simp_all)
-    have header_eq:
-        "[fr] @ trace_roots @ [trace_final] =
-         [fr0] @ trace_roots0 @ [trace_final0]"
-    proof -
-      let ?n = "Suc (Suc (ceil_log clength))"
-      have take_eq:
-          "take ?n
-              (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
-           take ?n
-              (([fr0] @ trace_roots0 @ [trace_final0]) @ alpha_prefix0)"
-        by (rule arg_cong[where f="take ?n"])
-          (rule messages_eq)
-      have left_take:
-          "take ?n (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
-           [fr] @ trace_roots @ [trace_final]"
-        using trace_len by simp
-      have right_take:
-          "take ?n
-              (([fr0] @ trace_roots0 @ [trace_final0]) @ alpha_prefix0) =
-           [fr0] @ trace_roots0 @ [trace_final0]"
-        using trace_len0 by simp
-      show ?thesis
-        using take_eq left_take right_take by simp
-    qed
-    have fields_eq:
-        "fr = fr0 \<and> trace_roots = trace_roots0 \<and>
-         trace_final = trace_final0"
-      by (rule fixed_length_header_fields_eq[
-            OF trace_len trace_len0 header_eq])
-    have prefix_eq: "alpha_prefix = alpha_prefix0"
-    proof -
-      let ?n = "Suc (Suc (ceil_log clength))"
-      have drop_eq:
-          "drop ?n
-              (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
-           drop ?n
-              (([fr0] @ trace_roots0 @ [trace_final0]) @ alpha_prefix0)"
-        by (rule arg_cong[where f="drop ?n"])
-          (rule messages_eq)
-      have left_drop:
-          "drop ?n
-              (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix) =
-           alpha_prefix"
-        using trace_len by simp
-      have right_drop:
-          "drop ?n
-              (([fr0] @ trace_roots0 @ [trace_final0]) @ alpha_prefix0) =
-           alpha_prefix0"
-        using trace_len0 by simp
-      show ?thesis
-        using drop_eq left_drop right_drop by simp
-    qed
-    have table_eq:
-        "alpha_pivot_trace_table (fmupd x y M) fr trace_roots = ?T0"
-      using fields_eq
-      unfolding x0 alpha_pivot_trace_table_def
-      by simp
-    show
-      "y \<in> composition_trace_bad_alpha_pivot_values ?T0 alpha_prefix0"
-      using y_mem table_eq prefix_eq by simp
-  qed
-  have finite_target:
-      "finite
-        (composition_trace_bad_alpha_pivot_values ?T0 alpha_prefix0)"
-    by simp
-  have card_le:
-      "card {y.
-        hash_state_relation_direct_activation
-          alpha_pivot_absorbed_query_relation M x y}
-        \<le> card
-          (composition_trace_bad_alpha_pivot_values ?T0 alpha_prefix0)"
-    by (rule card_mono[OF finite_target subset])
-  show ?thesis
-    by (rule order_trans[OF card_le])
-      (rule composition_trace_bad_alpha_pivot_values_card_le_one)
-qed
+  by (rule alpha_pivot_view_fiber_card_bound[where M=M and x=x and V=id])
+    (unfold hash_state_relation_direct_activation_def hash_state_relation_active_def
+      alpha_pivot_absorbed_query_relation_def Let_def id_def; blast)
+
+
 lemma ro_absorb_lookup_chain_alpha_final_fresh_update_pullback:
   assumes fresh: "fmlookup M x = None"
     and chain:
@@ -744,59 +658,24 @@ lemma alpha_challenge_lookup_state_value:
   shows "st \<in> alpha_challenge_state_values M"
   using assms unfolding alpha_challenge_state_values_def by blast
 
-lemma alpha_pivot_absorbed_query_relation_fresh_update_pullback:
-  assumes fresh: "fmlookup M x = None"
-    and key_neq: "k \<noteq> x"
-    and active_lookup: "fmlookup (fmupd x y M) k = Some z"
-    and rel:
-      "alpha_pivot_absorbed_query_relation (fmupd x y M) k z"
+text \<open>Fresh-update recovery retains the counted alpha prefix as well as its absorption chain.\<close>
+
+lemma alpha_pivot_certificate_prefix_transport:
+  assumes fresh: "fmlookup M x=None"
+    and clean_new: "\<not>hash_map_output_collision (channel_for_hash_map (fmupd x y M))"
+    and no_initial_new: "PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map (fmupd x y M))"
+    and header_chain_new: "ro_absorb_lookup_chain (channel_for_hash_map (fmupd x y M))
+      (PState adversary_initial_state) ([fr] @ trace_roots @ [trace_final]) alpha_start"
+    and alpha_chain_new: "ro_alpha_lookup_prefix (fmupd x y M) counter alpha_start alpha_prefix pivot_state"
+    and pivot_target: "pivot_state \<in> alpha_challenge_state_values M"
     and no_target: "y \<notin> alpha_pivot_relation_drift_targets M x"
-  shows "alpha_pivot_absorbed_query_relation M k z"
+  shows "\<not>hash_map_output_collision (channel_for_hash_map M)"
+    and "PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map M)"
+    and "ro_absorb_lookup_chain (channel_for_hash_map M) (PState adversary_initial_state)
+      ([fr] @ trace_roots @ [trace_final]) alpha_start"
+    and "ro_alpha_lookup_prefix M counter alpha_start alpha_prefix pivot_state"
+    and "alpha_pivot_trace_table (fmupd x y M) fr trace_roots = alpha_pivot_trace_table M fr trace_roots"
 proof -
-  from alpha_pivot_absorbed_query_relationD[OF rel]
-  obtain fr trace_roots trace_final alpha_start alpha_prefix pivot_state where
-    clean_new:
-      "\<not> hash_map_output_collision
-        (channel_for_hash_map (fmupd x y M))"
-    and no_initial_new:
-      "PState adversary_initial_state \<notin>
-        hash_map_output_values (channel_for_hash_map (fmupd x y M))"
-    and trace_len: "length trace_roots = ceil_log clength"
-    and header_chain_new:
-      "ro_absorb_lookup_chain
-        (channel_for_hash_map (fmupd x y M))
-        (PState adversary_initial_state)
-        ([fr] @ trace_roots @ [trace_final]) alpha_start"
-    and alpha_chain_new:
-      "ro_alpha_lookup_prefix (fmupd x y M)
-        (PAlphaCounter adversary_initial_state)
-        alpha_start alpha_prefix pivot_state"
-    and pivot_len_new:
-      "length alpha_prefix =
-        composition_alpha_pivot
-          (low_degree_trace_witness
-            (alpha_pivot_trace_table (fmupd x y M) fr trace_roots))"
-    and k_eq:
-      "k = AlphaChallenge
-        (PAlphaCounter adversary_initial_state + length alpha_prefix)
-        pivot_state"
-    and z_mem_new:
-      "z \<in> composition_trace_bad_alpha_pivot_values
-        (alpha_pivot_trace_table (fmupd x y M) fr trace_roots)
-        alpha_prefix"
-    .
-  have old_lookup: "fmlookup M k = Some z"
-    using active_lookup key_neq by simp
-  have pivot_target: "pivot_state \<in> alpha_challenge_state_values M"
-  proof -
-    have
-      "fmlookup M
-        (AlphaChallenge
-          (PAlphaCounter adversary_initial_state + length alpha_prefix)
-          pivot_state) = Some z"
-      using old_lookup k_eq by simp
-    then show ?thesis by (rule alpha_challenge_lookup_state_value)
-  qed
   have alpha_absorb_new:
       "ro_absorb_lookup_chain
         (channel_for_hash_map (fmupd x y M))
@@ -851,51 +730,17 @@ proof -
     using alpha_absorb_old0 alpha_start_eq by simp
   have alpha_chain_old:
       "ro_alpha_lookup_prefix M
-        (PAlphaCounter adversary_initial_state)
+        counter
         alpha_start alpha_prefix pivot_state"
     by (rule ro_alpha_lookup_prefix_fresh_update_pullback[
           OF fresh alpha_chain_new alpha_absorb_old no_target])
-  have clean_old:
-      "\<not> hash_map_output_collision (channel_for_hash_map M)"
-  proof
-    assume collision_old:
-      "hash_map_output_collision (channel_for_hash_map M)"
-    have
-      "hash_map_output_collision
-        (channel_for_hash_map (fmupd x y M))"
-      by (rule hash_map_output_collision_mono[OF collision_old ext])
-    then show False using clean_new by contradiction
-  qed
-  have no_initial_old:
-      "PState adversary_initial_state \<notin>
-        hash_map_output_values (channel_for_hash_map M)"
-  proof
-    assume initial_old:
-      "PState adversary_initial_state \<in>
-        hash_map_output_values (channel_for_hash_map M)"
-    from initial_old obtain q where q_lookup0:
-      "fmlookup (HashMap (channel_for_hash_map M)) q =
-        Some (PState adversary_initial_state)"
-      unfolding hash_map_output_values_def by blast
-    have q_lookup:
-      "fmlookup M q = Some (PState adversary_initial_state)"
-      using q_lookup0 unfolding channel_for_hash_map_def by simp
-    have q_lookup_new:
-      "fmlookup (fmupd x y M) q =
-        Some (PState adversary_initial_state)"
-      using q_lookup fresh by (cases "q = x") simp_all
-    have
-      "PState adversary_initial_state \<in>
-        hash_map_output_values (channel_for_hash_map (fmupd x y M))"
-    proof (rule hash_map_output_valuesI)
-      show
-        "fmlookup
-          (HashMap (channel_for_hash_map (fmupd x y M))) q =
-          Some (PState adversary_initial_state)"
-        using q_lookup_new unfolding channel_for_hash_map_def by simp
-    qed
-    then show False using no_initial_new by contradiction
-  qed
+  have clean_old: "\<not>hash_map_output_collision (channel_for_hash_map M)"
+    using clean_new hash_map_output_collision_mono[OF _ ext] by blast
+  have outputs: "hash_map_output_values (channel_for_hash_map M) \<subseteq>
+      hash_map_output_values (channel_for_hash_map (fmupd x y M))"
+    using hash_extension_lookup[OF _ ext] unfolding hash_map_output_values_def by blast
+  have no_initial_old: "PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map M)"
+    using outputs no_initial_new by blast
   have full_messages_target:
       "set (([fr] @ trace_roots @ [trace_final]) @ alpha_prefix)
         \<subseteq> transcript_absorb_message_values M"
@@ -910,13 +755,74 @@ proof -
       "y \<notin> first_root_relation_drift_targets M x"
     using no_target
     unfolding alpha_pivot_relation_drift_targets_def by blast
-  have trace_table_eq:
-      "alpha_pivot_trace_table (fmupd x y M) fr trace_roots =
-       alpha_pivot_trace_table M fr trace_roots"
+  show "\<not>hash_map_output_collision (channel_for_hash_map M)" by (rule clean_old)
+  show "PState adversary_initial_state \<notin> hash_map_output_values (channel_for_hash_map M)" by (rule no_initial_old)
+  show "ro_absorb_lookup_chain (channel_for_hash_map M) (PState adversary_initial_state)
+      ([fr] @ trace_roots @ [trace_final]) alpha_start" by (rule header_chain_old)
+  show "ro_alpha_lookup_prefix M counter alpha_start alpha_prefix pivot_state" by (rule alpha_chain_old)
+  show "alpha_pivot_trace_table (fmupd x y M) fr trace_roots = alpha_pivot_trace_table M fr trace_roots"
     unfolding alpha_pivot_trace_table_def
-    using conceptual_table_fresh_update[
-      OF fresh selected_root_target no_selected_target]
-    by simp
+    using conceptual_table_fresh_update[OF fresh selected_root_target no_selected_target] by simp
+qed
+
+lemma alpha_pivot_absorbed_query_relation_fresh_update_pullback:
+  assumes fresh: "fmlookup M x = None"
+    and key_neq: "k \<noteq> x"
+    and active_lookup: "fmlookup (fmupd x y M) k = Some z"
+    and rel:
+      "alpha_pivot_absorbed_query_relation (fmupd x y M) k z"
+    and no_target: "y \<notin> alpha_pivot_relation_drift_targets M x"
+  shows "alpha_pivot_absorbed_query_relation M k z"
+proof -
+  from alpha_pivot_absorbed_query_relationD[OF rel]
+  obtain fr trace_roots trace_final alpha_start alpha_prefix pivot_state where
+    clean_new:
+      "\<not> hash_map_output_collision
+        (channel_for_hash_map (fmupd x y M))"
+    and no_initial_new:
+      "PState adversary_initial_state \<notin>
+        hash_map_output_values (channel_for_hash_map (fmupd x y M))"
+    and trace_len: "length trace_roots = ceil_log clength"
+    and header_chain_new:
+      "ro_absorb_lookup_chain
+        (channel_for_hash_map (fmupd x y M))
+        (PState adversary_initial_state)
+        ([fr] @ trace_roots @ [trace_final]) alpha_start"
+    and alpha_chain_new:
+      "ro_alpha_lookup_prefix (fmupd x y M)
+        (PAlphaCounter adversary_initial_state)
+        alpha_start alpha_prefix pivot_state"
+    and pivot_len_new:
+      "length alpha_prefix =
+        composition_alpha_pivot
+          (low_degree_trace_witness
+            (alpha_pivot_trace_table (fmupd x y M) fr trace_roots))"
+    and k_eq:
+      "k = AlphaChallenge
+        (PAlphaCounter adversary_initial_state + length alpha_prefix)
+        pivot_state"
+    and z_mem_new:
+      "z \<in> composition_trace_bad_alpha_pivot_values
+        (alpha_pivot_trace_table (fmupd x y M) fr trace_roots)
+        alpha_prefix"
+    .
+  have old_lookup: "fmlookup M k = Some z"
+    using active_lookup key_neq by simp
+  have pivot_target: "pivot_state \<in> alpha_challenge_state_values M"
+  proof -
+    have
+      "fmlookup M
+        (AlphaChallenge
+          (PAlphaCounter adversary_initial_state + length alpha_prefix)
+          pivot_state) = Some z"
+      using old_lookup k_eq by simp
+    then show ?thesis by (rule alpha_challenge_lookup_state_value)
+  qed
+  note prefix = alpha_pivot_certificate_prefix_transport[
+    OF fresh clean_new no_initial_new header_chain_new alpha_chain_new pivot_target no_target]
+  note clean_old = prefix(1) and no_initial_old = prefix(2)
+    and header_chain_old = prefix(3) and alpha_chain_old = prefix(4)
+  note trace_table_eq = prefix(5)
   have pivot_len_old:
       "length alpha_prefix =
         composition_alpha_pivot
@@ -935,43 +841,6 @@ proof -
     by blast
 qed
 
-lemma alpha_pivot_absorbed_query_relation_drift_activation_imp_target:
-  assumes fresh: "fmlookup M x = None"
-    and drift:
-      "hash_state_relation_drift_activation
-        alpha_pivot_absorbed_query_relation M x y"
-  shows "y \<in> alpha_pivot_relation_drift_targets M x"
-proof (rule ccontr)
-  assume no_target: "y \<notin> alpha_pivot_relation_drift_targets M x"
-  from drift obtain k z where
-    key_neq: "k \<noteq> x"
-    and active_new:
-      "hash_state_relation_active
-        alpha_pivot_absorbed_query_relation (fmupd x y M) k z"
-    and inactive_old:
-      "\<not> hash_state_relation_active
-        alpha_pivot_absorbed_query_relation M k z"
-    unfolding hash_state_relation_drift_activation_def by blast
-  have lookup_new: "fmlookup (fmupd x y M) k = Some z"
-    and rel_new:
-      "alpha_pivot_absorbed_query_relation (fmupd x y M) k z"
-    using active_new
-    unfolding hash_state_relation_active_def
-    by blast+
-  have rel_old:
-      "alpha_pivot_absorbed_query_relation M k z"
-    by (rule
-      alpha_pivot_absorbed_query_relation_fresh_update_pullback[
-        OF fresh key_neq lookup_new rel_new no_target])
-  have lookup_old: "fmlookup M k = Some z"
-    using lookup_new key_neq by simp
-  have
-      "hash_state_relation_active
-        alpha_pivot_absorbed_query_relation M k z"
-    unfolding hash_state_relation_active_def
-    using lookup_old rel_old by simp
-  then show False using inactive_old by contradiction
-qed
 
 lemma alpha_pivot_absorbed_query_relation_drift_fiber_card_bound:
   assumes fresh: "fmlookup M x = None"
@@ -980,27 +849,12 @@ lemma alpha_pivot_absorbed_query_relation_drift_fiber_card_bound:
       hash_state_relation_drift_activation
         alpha_pivot_absorbed_query_relation M x y}
       \<le> 6 * card (fmdom' M) + 2"
-proof -
-  have subset:
-      "{y.
-        hash_state_relation_drift_activation
-          alpha_pivot_absorbed_query_relation M x y}
-        \<subseteq> alpha_pivot_relation_drift_targets M x"
-    using
-      alpha_pivot_absorbed_query_relation_drift_activation_imp_target[
-        OF fresh]
-    by blast
-  have
-      "card {y.
-        hash_state_relation_drift_activation
-          alpha_pivot_absorbed_query_relation M x y}
-        \<le> card (alpha_pivot_relation_drift_targets M x)"
-    by (rule card_mono[
-          OF finite_alpha_pivot_relation_drift_targets subset])
-  also have "... \<le> 6 * card (fmdom' M) + 2"
-    by (rule card_alpha_pivot_relation_drift_targets_le)
-  finally show ?thesis .
-qed
+  unfolding hash_relation_drift_fmap
+  by (rule fmap_drift_card_from_pullback[where T="alpha_pivot_relation_drift_targets M x",
+      OF finite_alpha_pivot_relation_drift_targets card_alpha_pivot_relation_drift_targets_le])
+    (rule alpha_pivot_absorbed_query_relation_fresh_update_pullback[OF fresh]; assumption)
+
 
 end
+
 end

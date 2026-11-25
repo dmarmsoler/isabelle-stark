@@ -1,4 +1,4 @@
-(*  Title:      Stark/Soundness_FRI_RO_Actual_Query_Zero_Round_Query_Classification.thy
+(*  Title:      Soundness_FRI_RO_Actual_Query_Zero_Round_Query_Classification.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
@@ -6,17 +6,8 @@
 
 theory Soundness_FRI_RO_Actual_Query_Zero_Round_Query_Classification
   imports
-    Soundness_FRI_RO_Actual_Query_Zero_Round_Prefix
-    Soundness_FRI_RO_Actual_Query_Trace_Composition_Alpha_Pivot_Parameter_Bound
+  "Stark.Soundness_FRI_RO_Actual_Query_Zero_Round_Prefix" "Stark.Soundness_FRI_RO_Actual_Query_Trace_Composition_Query_Bound"
 begin
-
-text \<open>
-  Prefix-fixed classification for the trace-FRI zero-round branch.  The
-  initial trace root has already been absorbed through the domain-separated
-  random oracle before the remaining header and all query indices.  Therefore
-  its prefix conceptual table is fixed without reconstructing a complete table
-  from sampled openings.
-\<close>
 
 context soundness
 begin
@@ -207,15 +198,14 @@ lemma
     and builder_out:
       "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
           attacker_state)) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and verifier_out:
       "Some (results, final_state) \<in>
-        set_dist
-          (execute ro_verify_monad
+        set_pmf
+          (ro_verify_monad
             (verifier_state_from_adversary attacker_state
               (staged_proof_transcript data)))"
     and clean: "\<not> hash_map_output_collision final_state"
@@ -232,9 +222,8 @@ proof -
       fr f_final as final where
     query_out:
       "Some ((raws, query_states, query_chunks), attacker_state) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_query_program_with_witnesses A
+        set_pmf
+          ((ro_checked_staged_query_program_with_witnesses A
               (staged_trace_fri_roots head_data)
               (staged_composition_fri_roots head_data)
               query_start 0 rounds)
@@ -257,9 +246,8 @@ proof -
     and degree_bound: "to_nat (staged_degree data) \<le> maxDegree"
     and verifier_query_out:
       "Some (results, final_state) \<in>
-        set_dist
-          (execute
-            (ntimes
+        set_pmf
+          ((ntimes
               (ro_verifier_query_round_program fr f_fl f_final as fl final)
               rounds)
             verifier_query_state)"
@@ -498,37 +486,16 @@ lemma ro_actual_query_zero_round_bad_query_lists_card_bound:
       (ro_actual_query_zero_round_bad_query_lists
         prefix prefix_state data query_start)
       \<le> (query_sample_space_size - 1) ^ rounds"
-proof (cases
-    "trace_table_low_degree
-      (ro_actual_query_zero_round_trace_table data prefix_state)")
-  case True
-  then show ?thesis
-    unfolding ro_actual_query_zero_round_bad_query_lists_def by simp
-next
-  case False
-  have finite:
-      "finite (ro_actual_query_zero_round_trace_indices data prefix_state)"
-    unfolding ro_actual_query_zero_round_trace_indices_def by simp
-  have card_lists:
-      "card (ro_actual_query_zero_round_trace_query_lists data prefix_state) =
-        card (ro_actual_query_zero_round_trace_indices data prefix_state) ^
-          rounds"
-    unfolding ro_actual_query_zero_round_trace_query_lists_def
-    by (rule card_query_index_lists_over[OF finite])
-  have card_indices:
-      "card (ro_actual_query_zero_round_trace_indices data prefix_state)
-        \<le> query_sample_space_size - 1"
-    using zero_round_trace_indices_card_lt_if_not_low_degree[
-      OF zero False]
-    by simp
-  have power:
-      "card (ro_actual_query_zero_round_trace_indices data prefix_state) ^
-          rounds
-        \<le> (query_sample_space_size - 1) ^ rounds"
-    by (rule power_mono[OF card_indices]) simp
+proof -
+  have finite: "finite (ro_actual_query_zero_round_trace_indices data prefix_state)"
+    by (rule finite_subset[OF ro_actual_query_zero_round_trace_indices_subset finite_query_sample_space])
+  have cap: "\<not> trace_table_low_degree (ro_actual_query_zero_round_trace_table data prefix_state)
+    \<Longrightarrow> card (ro_actual_query_zero_round_trace_indices data prefix_state)
+      \<le> query_sample_space_size - 1"
+    using zero_round_trace_indices_card_lt_if_not_low_degree[OF zero] by fastforce
   show ?thesis
-    unfolding ro_actual_query_zero_round_bad_query_lists_def
-    using False card_lists power by simp
+    unfolding ro_actual_query_zero_round_bad_query_lists_def ro_actual_query_zero_round_trace_query_lists_def
+    using cap by (auto simp: card_query_index_lists_over[OF finite] intro!: power_mono)
 qed
 
 lemma
@@ -541,45 +508,19 @@ lemma
       \<le> rounds *
         query_raw_preimage_card_envelope
           (query_sample_space_size - 1)"
-proof (cases
-    "trace_table_low_degree
-      (ro_actual_query_zero_round_trace_table data prefix_state)")
-  case True
+proof -
+  let ?low = "trace_table_low_degree (ro_actual_query_zero_round_trace_table data prefix_state)"
+  let ?indices = "ro_actual_query_zero_round_trace_indices data prefix_state"
+  have "query_index_raw_list_relation_fiber_bound
+      (if \<not> ?low then query_index_lists_over ?indices else {})
+    \<le> rounds * query_raw_preimage_card_envelope (query_sample_space_size - 1)"
+    by (rule query_index_raw_list_relation_fiber_bound_guarded[
+        OF ro_actual_query_zero_round_trace_indices_subset])
+      (use zero_round_trace_indices_card_lt_if_not_low_degree[OF zero] in fastforce)
   then show ?thesis
     unfolding ro_actual_query_zero_round_bad_query_lists_def
-      query_index_raw_list_relation_fiber_bound_def
-      query_index_raw_list_position_values_def
-      query_index_raw_list_preimage_def
-    by simp
-next
-  case False
-  let ?indices =
-    "ro_actual_query_zero_round_trace_indices data prefix_state"
-  have base:
-      "query_index_raw_list_relation_fiber_bound
-        (query_index_lists_over ?indices)
-        \<le> rounds * query_raw_preimage_card_envelope (card ?indices)"
-    by (rule
-        query_index_raw_list_relation_fiber_bound_query_index_lists_over[
-          OF ro_actual_query_zero_round_trace_indices_subset])
-  have card_indices:
-      "card ?indices \<le> query_sample_space_size - 1"
-    using zero_round_trace_indices_card_lt_if_not_low_degree[
-      OF zero False]
-    by simp
-  have envelope:
-      "query_raw_preimage_card_envelope (card ?indices) \<le>
-        query_raw_preimage_card_envelope (query_sample_space_size - 1)"
-    by (rule query_raw_preimage_card_envelope_mono[OF card_indices])
-  have product:
-      "rounds * query_raw_preimage_card_envelope (card ?indices)
-        \<le> rounds *
-          query_raw_preimage_card_envelope (query_sample_space_size - 1)"
-    using envelope by simp
-  show ?thesis
-    unfolding ro_actual_query_zero_round_bad_query_lists_def
       ro_actual_query_zero_round_trace_query_lists_def
-    using False order_trans[OF base product] by simp
+    by (auto split: if_splits)
 qed
 
 lemma ro_actual_query_zero_round_bad_query_lists_position_card_bound:
@@ -593,56 +534,15 @@ lemma ro_actual_query_zero_round_bad_query_lists_position_card_bound:
         i)
       \<le> query_raw_preimage_card_envelope
           (query_sample_space_size - 1)"
-proof (cases
-    "trace_table_low_degree
-      (ro_actual_query_zero_round_trace_table data prefix_state)")
-  case True
-  then show ?thesis
-    unfolding ro_actual_query_zero_round_bad_query_lists_def
-      query_index_raw_list_position_values_def
-      query_index_raw_list_preimage_def
-    by simp
-next
-  case False
-  let ?indices =
-    "ro_actual_query_zero_round_trace_indices data prefix_state"
-  let ?Q =
-    "ro_actual_query_zero_round_bad_query_lists
-      prefix prefix_state data query_start"
-  have Q_eq: "?Q = query_index_lists_over ?indices"
-    unfolding ro_actual_query_zero_round_bad_query_lists_def
-      ro_actual_query_zero_round_trace_query_lists_def
-    using False by simp
-  have subset:
-    "query_index_raw_list_position_values ?Q i
-      \<subseteq> query_index_raw_preimage ?indices"
-    unfolding Q_eq
-    by (rule
-      query_index_raw_list_position_values_query_index_lists_over_subset[
-        OF i_bound])
-  have card_le:
-    "card (query_index_raw_list_position_values ?Q i)
-      \<le> card (query_index_raw_preimage ?indices)"
-    by (rule card_mono[OF _ subset]) simp
-  have raw_card:
-    "card (query_index_raw_preimage ?indices) \<le>
-      query_raw_preimage_card_envelope (card ?indices)"
-    by (rule card_query_index_raw_preimage_le_query_envelope)
-      (rule ro_actual_query_zero_round_trace_indices_subset)
-  have indices_bound:
-    "card ?indices \<le> query_sample_space_size - 1"
-    using zero_round_trace_indices_card_lt_if_not_low_degree[
-      OF zero False]
-    by simp
-  have envelope:
-    "query_raw_preimage_card_envelope (card ?indices) \<le>
-      query_raw_preimage_card_envelope (query_sample_space_size - 1)"
-    by (rule query_raw_preimage_card_envelope_mono[OF indices_bound])
-  show ?thesis
-    by (rule order_trans[OF card_le])
-      (rule order_trans[OF raw_card envelope])
-qed
-
+  unfolding ro_actual_query_zero_round_bad_query_lists_def
+    ro_actual_query_zero_round_trace_query_lists_def
+  apply (rule query_index_raw_list_position_values_guarded_card_bound[
+      OF i_bound ro_actual_query_zero_round_trace_indices_subset])
+  subgoal
+    using zero_round_trace_indices_card_lt_if_not_low_degree[OF zero]
+    by fastforce
+  done
 
 end
+
 end

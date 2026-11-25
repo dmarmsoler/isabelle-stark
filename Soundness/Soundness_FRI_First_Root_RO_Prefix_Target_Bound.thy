@@ -1,78 +1,17 @@
-(*  Title:      Stark/Soundness_FRI_First_Root_RO_Prefix_Target_Bound.thy
+(*  Title:      Soundness_FRI_First_Root_RO_Prefix_Target_Bound.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Soundness_FRI_First_Root_RO_Prefix_Target_Bound
-  imports Soundness_FRI_First_Root_RO_Prequery_Bound
+  imports
+  "Stark.Soundness_FRI_First_Root_RO_Prequery_Bound"
 begin
-
-text \<open>
-  The prefix Merkle target is selected after the first trace-FRI root has been
-  absorbed.  Its range bound therefore counts both domain-separated absorption
-  queries in the prefix before applying a target budget to the remaining run.
-\<close>
 
 context soundness
 begin
 
-lemma hash_target_program_of_projection:
-  fixes m :: "('x, 'f protocol_channel) state_monad"
-    and n :: "('y, 'f protocol_channel) state_monad"
-    and project :: "'x \<Rightarrow> 'y"
-  assumes projection:
-      "m \<bind> (\<lambda>x. return (project x)) = n"
-    and program: "hash_target_program B q n"
-  shows "hash_target_program B q m"
-proof -
-  have extension_n: "hash_extension_preserving n"
-    using program unfolding hash_target_program_def by blast
-  have extension_m: "hash_extension_preserving m"
-    unfolding hash_extension_preserving_def
-  proof (intro allI impI)
-    fix s x t
-    assume out: "Some (x, t) \<in> set_dist (execute m s)"
-    have projected:
-      "Some (project x, t) \<in>
-        set_dist (execute (m \<bind> (\<lambda>x. return (project x))) s)"
-      by (rule set_dist_bindI[OF out]) simp
-    have projected_n:
-      "Some (project x, t) \<in> set_dist (execute n s)"
-      using projected unfolding projection .
-    show "s \<le> t"
-      using extension_n projected_n
-      unfolding hash_extension_preserving_def
-      by blast
-  qed
-  have budget_n: "hash_target_budget B q n"
-    using program unfolding hash_target_program_def by blast
-  have budget_m: "hash_target_budget B q m"
-    unfolding hash_target_budget_def
-  proof
-    fix s :: "'f protocol_channel"
-    let ?E = "hash_new_output_hit_event B s"
-    have event_map:
-      "(\<lambda>out. case out of
-        None \<Rightarrow> ?E None
-      | Some (x, t) \<Rightarrow> ?E (Some (project x, t))) = ?E"
-      unfolding hash_new_output_hit_event_def
-      by (rule ext) (auto split: option.splits prod.splits)
-    have mapped:
-      "wp_event (m \<bind> (\<lambda>x. return (project x))) ?E s =
-        wp_event m ?E s"
-      by (subst wp_event_bind_return_map)
-        (simp only: event_map)
-    have "wp_event n ?E s \<le> hash_target_budget_value B q"
-      using budget_n unfolding hash_target_budget_def by blast
-    then show "wp_event m ?E s \<le> hash_target_budget_value B q"
-      using mapped unfolding projection by simp
-  qed
-  show ?thesis
-    unfolding hash_target_program_def
-    using extension_m budget_m
-    by blast
-qed
 
 
 lemma hash_range_budget_ro_staged_first_trace_fri_root_prefix_program:
@@ -152,8 +91,8 @@ lemma ro_staged_first_trace_fri_root_prefix_target_card_bound:
     and controlled: "staged_adversary_controlled budgets A"
     and head:
       "Some ((prefix, prefix_state), t) \<in>
-        set_dist
-          (execute (ro_staged_first_trace_fri_root_prefix_program A)
+        set_pmf
+          ((ro_staged_first_trace_fri_root_prefix_program A)
             adversary_initial_state)"
   shows
     "card (first_trace_fri_root_prefix_merkle_targets prefix prefix_state)
@@ -164,7 +103,7 @@ proof -
   have state_eq: "t = prefix_state"
     using head
     unfolding ro_staged_first_trace_fri_root_prefix_program_def
-    by (auto simp: rounds_eq elim!: set_dist_bindE)
+    by (auto simp: rounds_eq elim!: set_pmf_bindE)
   have range:
     "hash_range_budget (staged_trace_fri_search_queries budgets 0 + 2)
       (ro_staged_first_trace_fri_root_prefix_program A)"
@@ -215,7 +154,6 @@ proof -
   qed
 qed
 
-
 definition ro_checked_staged_after_first_root_hash_query_budget_for
   :: "staged_budgets \<Rightarrow> nat"
 where
@@ -234,12 +172,12 @@ where
                     2 * ceil_log (maxDegree + 1)) +
                   (composition_final_budget budgets + (1 + 0)))))))))"
 
-lemma hash_target_program_ro_checked_staged_after_first_trace_fri_root_prefix:
+lemma lc_program_ro_checked_staged_after_first_trace_fri_root_prefix:
   assumes nonempty: "0 < ceil_log clength"
     and wf: "staged_budget_wellformed budgets"
     and controlled: "staged_adversary_controlled budgets A"
   shows
-    "hash_target_program B
+    "lc_program
       (ro_checked_staged_after_first_root_hash_query_budget_for budgets)
       (ro_checked_staged_after_first_trace_fri_root_prefix_program A prefix)"
 proof -
@@ -263,12 +201,12 @@ proof -
     unfolding staged_budget_wellformed_def
     by simp
   have trace_fri_program:
-    "\<And>bs. hash_target_program B ?trace_fri
+    "\<And>bs. lc_program ?trace_fri
       (ro_staged_trace_fri_program A 1 (ceil_log clength - 1) bs)"
-    by (rule hash_target_program_ro_staged_trace_fri_program[
+    by (rule lc_program_ro_staged_trace_fri_program[
       OF controlled trace_len])
   have trace_fri_program_n:
-    "\<And>bs. hash_target_program B
+    "\<And>bs. lc_program
       (sum_list
           (take (Suc n - 1)
             (drop 1 (trace_fri_budgets budgets))) +
@@ -276,29 +214,29 @@ proof -
       (ro_staged_trace_fri_program A 1 n bs)"
     using trace_fri_program rounds_eq by simp
   have trace_final_program:
-    "\<And>bs. hash_target_program B ?trace_final (trace_final_stage A bs)"
+    "\<And>bs. lc_program ?trace_final (trace_final_stage A bs)"
     using controlled unfolding staged_adversary_controlled_def
-    by (blast intro: controlled_ro_program_target)
+    by (blast intro: controlled_ro_program_lc_program)
   have alpha_program:
-    "hash_target_program B ?alpha
+    "lc_program ?alpha
       (ro_staged_alpha_program (length spec))"
-    by (rule hash_target_program_ro_staged_alpha_program)
+    by (rule lc_program_ro_staged_alpha_program)
   have degree_program:
-    "\<And>as. hash_target_program B ?degree (degree_stage A as)"
+    "\<And>as. lc_program ?degree (degree_stage A as)"
     using controlled unfolding staged_adversary_controlled_def
-    by (blast intro: controlled_ro_program_target)
+    by (blast intro: controlled_ro_program_lc_program)
   have composition_fri_program:
-    "\<And>dg. hash_target_program B ?composition_fri
+    "\<And>dg. lc_program ?composition_fri
       (assert (ceil_log (to_nat dg + 1) \<le> ceil_log (maxDegree + 1)) \<bind>
         (\<lambda>_. ro_staged_composition_fri_program A dg 0
           (ceil_log (to_nat dg + 1)) []))"
-    by (rule hash_target_program_guarded_ro_staged_composition_fri_program[
+    by (rule lc_program_guarded_ro_staged_composition_fri_program[
       OF wf controlled])
   have composition_final_program:
-    "\<And>dg bs. hash_target_program B ?composition_final
+    "\<And>dg bs. lc_program ?composition_final
       (composition_final_stage A dg bs)"
     using controlled unfolding staged_adversary_controlled_def
-    by (blast intro: controlled_ro_program_target)
+    by (blast intro: controlled_ro_program_lc_program)
   obtain fr trace_bs first_root where prefix_eq:
     "prefix = (fr, trace_bs, first_root)"
     by (cases prefix) auto
@@ -308,39 +246,39 @@ proof -
       ro_checked_staged_after_first_root_hash_query_budget_for_def
       Let_def split_def rounds_eq
   apply (simp only: nat.case prod.sel)
-  apply (rule hash_target_program_bind)
-   apply (rule hash_target_program_receive_trace_fri_challenge)
+  apply (rule lc_program_bind)
+   apply (rule lc_program_receive_trace_fri_challenge)
   subgoal for b
-    apply (rule hash_target_program_bind)
+    apply (rule lc_program_bind)
      apply (rule trace_fri_program_n)
     subgoal for trace_pair
       apply (cases trace_pair)
-      apply (rule hash_target_program_bind)
+      apply (rule lc_program_bind)
        apply (rule trace_final_program)
       subgoal for trace_final
-        apply (rule hash_target_program_bind)
-         apply (rule hash_target_program_ro_record_staged_message)
+        apply (rule lc_program_bind)
+         apply (rule lc_program_ro_record_staged_message)
         subgoal
-          apply (rule hash_target_program_bind)
+          apply (rule lc_program_bind)
            apply (rule alpha_program)
           subgoal for as
-            apply (rule hash_target_program_bind)
+            apply (rule lc_program_bind)
              apply (rule degree_program)
             subgoal for dg
-              apply (rule hash_target_program_bind)
-               apply (rule hash_target_program_ro_record_staged_message)
+              apply (rule lc_program_bind)
+               apply (rule lc_program_ro_record_staged_message)
               subgoal
                 apply (subst sm_bind_assoc[symmetric])
-                apply (rule hash_target_program_bind)
+                apply (rule lc_program_bind)
                  apply (rule composition_fri_program)
                 subgoal for composition_pair
                   apply (cases composition_pair)
-                  apply (rule hash_target_program_bind)
+                  apply (rule lc_program_bind)
                    apply (rule composition_final_program)
                   subgoal for composition_final
-                    apply (rule hash_target_program_bind)
-                     apply (rule hash_target_program_ro_record_staged_message)
-                    apply (rule hash_target_program_return)
+                    apply (rule lc_program_bind)
+                     apply (rule lc_program_ro_record_staged_message)
+                    apply (rule lc_program_return)
                     done
                   done
                 done
@@ -353,6 +291,17 @@ proof -
   done
 qed
 
+lemma hash_target_program_ro_checked_staged_after_first_trace_fri_root_prefix:
+  assumes nonempty: "0 < ceil_log clength"
+    and wf: "staged_budget_wellformed budgets"
+    and controlled: "staged_adversary_controlled budgets A"
+  shows
+    "hash_target_program B
+      (ro_checked_staged_after_first_root_hash_query_budget_for budgets)
+      (ro_checked_staged_after_first_trace_fri_root_prefix_program A prefix)"
+  by (rule lc_program_target)
+    (rule lc_program_ro_checked_staged_after_first_trace_fri_root_prefix[
+      OF nonempty wf controlled])
 
 lemma hash_target_program_ro_checked_staged_query_program_with_witnesses_closed:
   assumes wf: "staged_budget_wellformed budgets"
@@ -399,14 +348,12 @@ proof (rule hash_target_program_of_projection[
     using wf unfolding staged_budget_wellformed_def by simp
 qed
 
-
 lemma ro_checked_staged_after_first_trace_fri_root_prefix_program_output_lengths:
   assumes nonempty: "0 < ceil_log clength"
     and outcome:
       "Some (data, t) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_after_first_trace_fri_root_prefix_program A
+        set_pmf
+          ((ro_checked_staged_after_first_trace_fri_root_prefix_program A
               (fr, trace_bs, first_root))
             s)"
   shows
@@ -421,23 +368,20 @@ proof -
       composition_final where
     trace_out:
       "Some ((trace_roots, trace_bs'), s2) \<in>
-        set_dist
-          (execute
-            (ro_staged_trace_fri_program A 1
+        set_pmf
+          ((ro_staged_trace_fri_program A 1
               (ceil_log clength - 1) (trace_bs @ [b]))
             s1)"
     and assert_out:
       "Some ((), s8) \<in>
-        set_dist
-          (execute
-            (assert
+        set_pmf
+          ((assert
               (ceil_log (to_nat dg + 1) \<le> ceil_log (maxDegree + 1)))
             s7)"
     and composition_out:
       "Some ((composition_roots, composition_bs), s9) \<in>
-        set_dist
-          (execute
-            (ro_staged_composition_fri_program A dg 0
+        set_pmf
+          ((ro_staged_composition_fri_program A dg 0
               (ceil_log (to_nat dg + 1)) [])
             s8)"
     and data_eq:
@@ -456,7 +400,7 @@ proof -
     unfolding
       ro_checked_staged_after_first_trace_fri_root_prefix_program_def
     by (auto simp: rounds_eq Let_def
-      elim!: set_dist_bindE split: prod.splits)
+      elim!: set_pmf_bindE split: prod.splits)
   have trace_exact: "length trace_roots = ceil_log clength - 1"
     using ro_staged_trace_fri_program_output_lengths[OF trace_out]
     by blast
@@ -480,7 +424,6 @@ proof -
     using data_eq trace_len composition_len by simp
 qed
 
-
 definition ro_checked_staged_after_first_root_with_query_hash_query_budget_for ::
   "staged_budgets \<Rightarrow> nat" where
   "ro_checked_staged_after_first_root_with_query_hash_query_budget_for budgets =
@@ -488,7 +431,6 @@ definition ro_checked_staged_after_first_root_with_query_hash_query_budget_for :
       (0 +
         (sum_list (query_opening_budgets budgets) + rounds +
           rounds * ro_checked_query_round_transcript_bound + 0))"
-
 
 definition ro_checked_staged_after_first_root_with_query_witnesses_program
   :: "'f staged_adversary \<Rightarrow>
@@ -515,7 +457,6 @@ where
           query_start, raws, query_states)
     }"
 
-
 lemma ro_checked_staged_transcript_program_with_first_root_prefix_decomposition:
   "ro_checked_staged_transcript_program_with_first_root_and_query_witnesses A =
     ro_staged_first_trace_fri_root_prefix_program A \<bind>
@@ -525,7 +466,6 @@ lemma ro_checked_staged_transcript_program_with_first_root_prefix_decomposition:
     ro_checked_staged_first_root_query_head_program_def
     ro_checked_staged_after_first_root_with_query_witnesses_program_def
   by (simp add: sm_bind_assoc split_def)
-
 
 lemma hash_target_program_ro_checked_staged_after_first_root_with_query_witnesses:
   assumes nonempty: "0 < ceil_log clength"
@@ -559,9 +499,8 @@ proof -
     fix s data t
     assume out:
       "Some (data, t) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_after_first_trace_fri_root_prefix_program A
+        set_pmf
+          ((ro_checked_staged_after_first_trace_fri_root_prefix_program A
               (fst prefix_with_state))
             s)"
     obtain fr trace_bs first_root where prefix_eq:
@@ -609,16 +548,14 @@ proof -
     by simp
 qed
 
-
 definition ro_checked_staged_first_root_prefix_merkle_target_error
-  :: "staged_budgets \<Rightarrow> prob" where
+  :: "staged_budgets \<Rightarrow> real" where
   "ro_checked_staged_first_root_prefix_merkle_target_error budgets =
-    nnreal
+    real
       (ro_checked_staged_after_first_root_with_query_hash_query_budget_for
           budgets *
         (2 + 2 * (staged_trace_fri_search_queries budgets 0 + 2))) /
-      nnreal size"
-
+      real size"
 
 lemma wp_ro_checked_staged_first_root_prefix_merkle_target_hit_bound:
   assumes nonempty: "0 < ceil_log clength"
@@ -635,108 +572,41 @@ proof -
   obtain n where rounds_eq: "ceil_log clength = Suc n"
     using nonempty by (cases "ceil_log clength") auto
   let ?M = "ro_staged_first_trace_fri_root_prefix_program A"
-  let ?K =
-    "ro_checked_staged_after_first_root_with_query_witnesses_program A"
+  let ?K = "ro_checked_staged_after_first_root_with_query_witnesses_program A"
   let ?E = "ro_checked_staged_first_root_prefix_merkle_target_hit"
-  let ?n =
-    "ro_checked_staged_after_first_root_with_query_hash_query_budget_for
-      budgets"
-  have decomposition:
-    "ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
-        A = ?M \<bind> ?K"
-    by (rule
-      ro_checked_staged_transcript_program_with_first_root_prefix_decomposition)
-  show ?thesis
-    unfolding decomposition
-  proof (rule
-      wp_event_bind_output_state_dependent_new_output_bound_by_target_budget[
-        where
-          B="\<lambda>prefix_with_state t.
-            first_trace_fri_root_prefix_merkle_targets
-              (fst prefix_with_state) (snd prefix_with_state)" and
-          n="?n" and
-          C="ro_checked_staged_first_root_prefix_merkle_target_error budgets"])
-    show "\<not> ?E None"
-      unfolding ro_checked_staged_first_root_prefix_merkle_target_hit_def
-      by simp
-  next
-    fix prefix_with_state t out
-    assume head:
-      "Some (prefix_with_state, t) \<in>
-        set_dist (execute ?M adversary_initial_state)"
-      and out_support: "out \<in> set_dist (execute (?K prefix_with_state) t)"
-      and event: "?E out"
-    obtain prefix prefix_state where prefix_with_state_eq:
-      "prefix_with_state = (prefix, prefix_state)"
-      by (cases prefix_with_state) simp
-    have state_eq: "t = prefix_state"
-      using head
-      unfolding prefix_with_state_eq
-        ro_staged_first_trace_fri_root_prefix_program_def
-      by (auto simp: rounds_eq elim!: set_dist_bindE)
-    show
-      "hash_new_output_hit_event
-        (first_trace_fri_root_prefix_merkle_targets
-          (fst prefix_with_state) (snd prefix_with_state))
-        t out"
-      using event out_support state_eq
-      unfolding prefix_with_state_eq
-        ro_checked_staged_first_root_prefix_merkle_target_hit_def
+  let ?B = "\<lambda>p t. first_trace_fri_root_prefix_merkle_targets (fst p) (snd p)"
+  let ?n = "ro_checked_staged_after_first_root_with_query_hash_query_budget_for budgets"
+  let ?cap = "2 + 2 * (staged_trace_fri_search_queries budgets 0 + 2)"
+  have event_imp: "hash_new_output_hit_event (?B p t) t out"
+    if head: "Some (p,t) \<in> set_pmf (?M adversary_initial_state)"
+      and tail: "out \<in> set_pmf ((?K p) t)" and event: "?E out" for p t out
+  proof -
+    obtain fr trace_bs first_root prefix_state where p:
+      "p = ((fr,trace_bs,first_root),prefix_state)" by (metis prod.exhaust)
+    have frame: "t = prefix_state"
+      using head unfolding p ro_staged_first_trace_fri_root_prefix_program_def
+      by (auto simp: rounds_eq elim!: set_pmf_bindE)
+    show ?thesis using tail event frame
+      unfolding p ro_checked_staged_first_root_prefix_merkle_target_hit_def
         hash_new_output_hit_event_def
         ro_checked_staged_after_first_root_with_query_witnesses_program_def
-      by (cases out)
-        (auto elim!: set_dist_bindE split: prod.splits)
-  next
-    fix prefix_with_state t
-    assume head:
-      "Some (prefix_with_state, t) \<in>
-        set_dist (execute ?M adversary_initial_state)"
-    show
-      "hash_target_budget
-        (first_trace_fri_root_prefix_merkle_targets
-          (fst prefix_with_state) (snd prefix_with_state))
-        ?n (?K prefix_with_state)"
-      by (rule hash_target_program_budget)
-        (rule
-          hash_target_program_ro_checked_staged_after_first_root_with_query_witnesses[
-            OF nonempty wf controlled])
-  next
-    fix prefix_with_state t
-    assume head:
-      "Some (prefix_with_state, t) \<in>
-        set_dist (execute ?M adversary_initial_state)"
-    obtain prefix prefix_state where prefix_with_state_eq:
-      "prefix_with_state = (prefix, prefix_state)"
-      by (cases prefix_with_state) simp
-    have card_bound:
-      "card
-          (first_trace_fri_root_prefix_merkle_targets prefix prefix_state)
-        \<le> 2 + 2 * (staged_trace_fri_search_queries budgets 0 + 2)"
-      by (rule
-        ro_staged_first_trace_fri_root_prefix_target_card_bound[
-          OF nonempty wf controlled])
-        (use head prefix_with_state_eq in simp)
-    have numerator_bound:
-      "?n * card
-          (first_trace_fri_root_prefix_merkle_targets prefix prefix_state)
-        \<le> ?n *
-          (2 + 2 * (staged_trace_fri_search_queries budgets 0 + 2))"
-      by (rule mult_left_mono[OF card_bound]) simp
-    show
-      "hash_target_budget_value
-          (first_trace_fri_root_prefix_merkle_targets
-            (fst prefix_with_state) (snd prefix_with_state))
-          ?n
-        \<le> ro_checked_staged_first_root_prefix_merkle_target_error budgets"
-      unfolding prefix_with_state_eq hash_target_budget_value_def
-        ro_checked_staged_first_root_prefix_merkle_target_error_def
-      apply (simp only: fst_conv snd_conv)
-      apply (rule nnreal_nat_divide_right_mono)
-      apply (rule numerator_bound)
-      done
+      by (cases out) (auto elim!: set_pmf_bindE split: prod.splits)
   qed
+  show ?thesis
+    unfolding ro_checked_staged_transcript_program_with_first_root_prefix_decomposition
+      ro_checked_staged_first_root_prefix_merkle_target_error_def
+    apply (rule wp_event_bind_target_card_bound_if_event[where B="?B" and n="?n" and c="?cap"])
+    subgoal by (simp add: ro_checked_staged_first_root_prefix_merkle_target_hit_def)
+    subgoal by (rule event_imp)
+    subgoal by (rule hash_target_program_budget,
+        rule hash_target_program_ro_checked_staged_after_first_root_with_query_witnesses[
+          OF nonempty wf controlled])
+    subgoal for p t
+      by (cases p) (auto simp only: fst_conv snd_conv intro!: ro_staged_first_trace_fri_root_prefix_target_card_bound[
+        OF nonempty wf controlled])
+    done
 qed
 
-
 end
+
 end

@@ -1,6 +1,12 @@
+(*  Title:      Soundness_FRI_Conditioned_RO_Security.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_RO_Security
   imports
-    Stark.Soundness_FRI_Conditioned_RO_Verifier
+  "Stark.Soundness_FRI_First_Root_RO_Security_Query_Bound" "Stark.Soundness_FRI_Conditioned_RO_Verifier"
 begin
 
 context soundness
@@ -34,65 +40,16 @@ lemma
       A"
 proof -
   have verifier_projection:
-    "\<And>base. ro_verify_monad_with_fri_prefixes \<bind>
-        (\<lambda>verifier_result. return (base, snd verifier_result)) =
-      ro_verify_monad \<bind>
-        (\<lambda>result. return (base, result))"
-  proof -
-    fix base :: "'b"
-    have
-      "ro_verify_monad_with_fri_prefixes \<bind>
-          (\<lambda>verifier_result. return (base, snd verifier_result)) =
-        (ro_verify_monad_with_fri_prefixes \<bind>
-          (\<lambda>verifier_result. return (snd verifier_result))) \<bind>
-        (\<lambda>result. return (base, result))"
-      by (simp add: sm_bind_assoc)
-    also have "... =
-        ro_verify_monad \<bind>
-          (\<lambda>result. return (base, result))"
-      by (simp only: ro_verify_monad_with_fri_prefixes_projection)
-    finally show
-      "ro_verify_monad_with_fri_prefixes \<bind>
-          (\<lambda>verifier_result. return (base, snd verifier_result)) =
-        ro_verify_monad \<bind>
-          (\<lambda>result. return (base, result))"
-      .
-  qed
+    "ro_verify_monad_with_fri_prefixes \<bind>
+      (\<lambda>verifier_result. return (base,snd verifier_result)) =
+      ro_verify_monad \<bind> (\<lambda>result. return (base,result))" for base
+    using sm_bind_projection[OF ro_verify_monad_with_fri_prefixes_projection,
+      where k="\<lambda>result. return (base,result)"] .
   show ?thesis
-    unfolding
-      ro_absorb_checked_staged_security_experiment_with_fri_prefixes_and_query_witnesses_def
+    unfolding ro_absorb_checked_staged_security_experiment_with_fri_prefixes_and_query_witnesses_def
       ro_absorb_checked_staged_security_experiment_with_first_root_and_query_witnesses_def
     by (simp add: sm_bind_assoc split_def verifier_projection)
 qed
-
-lemma
-  ro_absorb_checked_staged_security_experiment_with_fri_prefixes_and_query_witnesses_outcomeE:
-  assumes outcome:
-    "Some
-        ((((((prefix, prefix_state), data, query_start, raws, query_states),
-             attacker_state), fri_prefixes), result), final_state) \<in>
-      set_dist
-        (execute
-          (ro_absorb_checked_staged_security_experiment_with_fri_prefixes_and_query_witnesses
-            A)
-          initial_state)"
-  obtains
-    "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
-        attacker_state)) \<in>
-      set_dist
-        (execute
-          (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
-            A)
-          initial_state)"
-    "Some ((fri_prefixes, result), final_state) \<in>
-      set_dist
-        (execute ro_verify_monad_with_fri_prefixes
-          (verifier_state_from_adversary attacker_state
-            (staged_proof_transcript data)))"
-  using outcome
-  unfolding
-    ro_absorb_checked_staged_security_experiment_with_fri_prefixes_and_query_witnesses_def
-  by (auto elim!: set_dist_bindE intro: that)
 
 end
 

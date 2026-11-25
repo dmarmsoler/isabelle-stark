@@ -1,100 +1,62 @@
-(*  Title:      Stark/Completeness_Transcript.thy
+(*  Title:      Completeness_Transcript.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory Completeness_Transcript
-  imports Completeness_Algebra
+  imports
+  "Stark_Completeness.Completeness_Core"
 begin
-
-section \<open>Honest Transcript and Hash Replay\<close>
-
-text \<open>Transcript-extension and hash-extension lemmas for honest prover execution.\<close>
 
 context verification
 begin
 
 lemma transcript_send_outcome:
-  assumes "Some ((), t) \<in> set_dist (execute (p.send x) s)"
+  assumes "Some ((), t) \<in> set_pmf ((p.send x) s)"
   shows "t = s\<lparr>PState := concat (PState s) x, PTranscript := x # PTranscript s\<rparr>"
   using p.send_outcome[OF assms] .
 
 lemma send_transcript_extends:
-  assumes "Some ((), t) \<in> set_dist (execute (p.send x) s)"
+  assumes "Some ((), t) \<in> set_pmf ((p.send x) s)"
   shows "transcript_extends t s"
   using transcript_send_outcome[OF assms]
   unfolding transcript_extends_def by auto
 
 lemma send_hash_extends:
-  assumes "Some ((), t) \<in> set_dist (execute (p.send x) s)"
+  assumes "Some ((), t) \<in> set_pmf ((p.send x) s)"
   shows "s \<le> t"
   using p.send_outcome[OF assms]
   unfolding less_eq_hash_ext_def less_eq_fmap_def by simp
 
-lemma transcript_read_cons_outcome:
-  assumes "Some (y, t) \<in> set_dist (execute p.read (s\<lparr>PTranscript := x # xs\<rparr>))"
-  shows
-    "y = x \<and>
-     t = s\<lparr>PState := concat (PState s) x, PTranscript := xs\<rparr>"
-  using p.read_cons_outcome[OF assms] .
-
 lemma create_preserves_transcript:
-  assumes outcome: "Some (r, t) \<in> set_dist (execute (p.create xs) s)"
+  assumes outcome: "Some (r, t) \<in> set_pmf ((p.create xs) s)"
   shows "PTranscript t = PTranscript s"
   by (rule p.create_preserves_channel(2)[OF outcome])
 
 lemma create_preserves_state:
-  assumes outcome: "Some (r, t) \<in> set_dist (execute (p.create xs) s)"
+  assumes outcome: "Some (r, t) \<in> set_pmf ((p.create xs) s)"
   shows "PState t = PState s"
   by (rule p.create_preserves_channel(1)[OF outcome])
 
-lemma create_transcript_extends:
-  assumes "Some (r, t) \<in> set_dist (execute (p.create xs) s)"
-  shows "transcript_extends t s"
-  using create_preserves_transcript[OF assms]
-  unfolding transcript_extends_def by auto
-
 lemma create_hash_extends:
-  assumes "Some (r, t) \<in> set_dist (execute (p.create xs) s)"
+  assumes "Some (r, t) \<in> set_pmf ((p.create xs) s)"
   shows "s \<le> t"
   using p.create_outcome[OF assms] by simp
 
-lemma receive_random_field_element_preserves_transcript:
-  assumes "Some (a, t) \<in> set_dist (execute p.receive_random_field_element s)"
-  shows "PTranscript t = PTranscript s"
-  using p.receive_random_field_element_outcome[OF assms] by simp
-
-lemma receive_random_field_element_transcript_extends:
-  assumes "Some (a, t) \<in> set_dist (execute p.receive_random_field_element s)"
-  shows "transcript_extends t s"
-  using receive_random_field_element_preserves_transcript[OF assms]
-  unfolding transcript_extends_def by auto
-
-lemma receive_alpha_challenge_preserves_transcript:
-  assumes "Some (a, t) \<in> set_dist (execute p.receive_alpha_challenge s)"
-  shows "PTranscript t = PTranscript s"
-  using p.receive_alpha_challenge_outcome[OF assms] by simp
-
-lemma receive_alpha_challenge_transcript_extends:
-  assumes "Some (a, t) \<in> set_dist (execute p.receive_alpha_challenge s)"
-  shows "transcript_extends t s"
-  using receive_alpha_challenge_preserves_transcript[OF assms]
-  unfolding transcript_extends_def by auto
-
 lemma receive_query_index_challenge_preserves_transcript:
-  assumes "Some (a, t) \<in> set_dist (execute p.receive_query_index_challenge s)"
+  assumes "Some (a, t) \<in> set_pmf (p.receive_query_index_challenge s)"
   shows "PTranscript t = PTranscript s"
   using p.receive_query_index_challenge_outcome[OF assms] by simp
 
 lemma receive_query_index_challenge_transcript_extends:
-  assumes "Some (a, t) \<in> set_dist (execute p.receive_query_index_challenge s)"
+  assumes "Some (a, t) \<in> set_pmf (p.receive_query_index_challenge s)"
   shows "transcript_extends t s"
   using receive_query_index_challenge_preserves_transcript[OF assms]
   unfolding transcript_extends_def by auto
 
 lemma receive_random_field_element_outcome:
-  assumes outcome: "Some (a, t) \<in> set_dist (execute p.receive_random_field_element s)"
+  assumes outcome: "Some (a, t) \<in> set_pmf (p.receive_random_field_element s)"
   shows
     "s \<le> t \<and>
      PState t = PState s \<and>
@@ -102,27 +64,10 @@ lemma receive_random_field_element_outcome:
      fmlookup (HashMap t) (FiatShamirChallenge (PState s)) = Some a"
   by (rule p.receive_random_field_element_outcome[OF outcome])
 
-lemma bind_transcript_extends:
-  assumes outcome: "Some (y, t) \<in> set_dist (execute (m \<bind> k) s)"
-    and m_ext: "\<And>x u. Some (x, u) \<in> set_dist (execute m s) \<Longrightarrow>
-      transcript_extends u s"
-    and k_ext: "\<And>x u y t. Some (x, u) \<in> set_dist (execute m s) \<Longrightarrow>
-      Some (y, t) \<in> set_dist (execute (k x) u) \<Longrightarrow>
-      transcript_extends t u"
-  shows "transcript_extends t s"
-proof -
-  from outcome obtain x u where
-    mx: "Some (x, u) \<in> set_dist (execute m s)"
-    and ky: "Some (y, t) \<in> set_dist (execute (k x) u)"
-    by (auto elim!: p.set_dist_bindE)
-  show ?thesis
-    using m_ext[OF mx] k_ext[OF mx ky] by (rule transcript_extends_trans)
-qed
-
 lemma mmap_transcript_extends:
-  assumes outcome: "Some (xs, t) \<in> set_dist (execute (mmap ms) s)"
+  assumes outcome: "Some (xs, t) \<in> set_pmf ((mmap ms) s)"
     and step: "\<And>m x u v. m \<in> set ms \<Longrightarrow>
-      Some (x, v) \<in> set_dist (execute m u) \<Longrightarrow>
+      Some (x, v) \<in> set_pmf (m u) \<Longrightarrow>
       transcript_extends v u"
   shows "transcript_extends t s"
   using outcome step
@@ -132,16 +77,16 @@ proof (induction ms arbitrary: xs s t)
 next
   case (Cons m ms)
   from Cons.prems(1) obtain x u xs' where
-    head: "Some (x, u) \<in> set_dist (execute m s)"
-    and tail: "Some (xs', t) \<in> set_dist (execute (mmap ms) u)"
-    by (auto elim!: p.set_dist_bindE)
+    head: "Some (x, u) \<in> set_pmf (m s)"
+    and tail: "Some (xs', t) \<in> set_pmf ((mmap ms) u)"
+    by (auto elim!: set_pmf_bindE)
   have m_in: "m \<in> set (m # ms)"
     by simp
   have head_ext: "transcript_extends u s"
     using Cons.prems(2)[OF m_in head] .
   have tail_step:
     "\<And>m' x' u' v'. m' \<in> set ms \<Longrightarrow>
-      Some (x', v') \<in> set_dist (execute m' u') \<Longrightarrow>
+      Some (x', v') \<in> set_pmf (m' u') \<Longrightarrow>
       transcript_extends v' u'"
     using Cons.prems(2) by auto
   have tail_ext: "transcript_extends t u"
@@ -151,9 +96,9 @@ next
 qed
 
 lemma mfold_transcript_extends:
-  assumes outcome: "Some (x, t) \<in> set_dist (execute (mfold a ms) s)"
+  assumes outcome: "Some (x, t) \<in> set_pmf ((mfold a ms) s)"
     and step: "\<And>m a0 y u v. m \<in> set ms \<Longrightarrow>
-      Some (y, v) \<in> set_dist (execute (m a0) u) \<Longrightarrow>
+      Some (y, v) \<in> set_pmf ((m a0) u) \<Longrightarrow>
       transcript_extends v u"
   shows "transcript_extends t s"
   using outcome step
@@ -163,21 +108,21 @@ proof (induction ms arbitrary: a x s t)
 next
   case (Cons m ms)
   from Cons.prems(1) obtain y u where
-    head: "Some (y, u) \<in> set_dist (execute (m a) s)"
-    and tail: "Some (x, t) \<in> set_dist (execute (mfold y ms) u)"
-    by (auto elim!: p.set_dist_bindE)
+    head: "Some (y, u) \<in> set_pmf ((m a) s)"
+    and tail: "Some (x, t) \<in> set_pmf ((mfold y ms) u)"
+    by (auto elim!: set_pmf_bindE)
   have m_in: "m \<in> set (m # ms)"
     by simp
   have head_ext: "transcript_extends u s"
     using Cons.prems(2)[OF m_in head] .
   have tail_step:
     "\<And>m' a0 y' u' v'. m' \<in> set ms \<Longrightarrow>
-      Some (y', v') \<in> set_dist (execute (m' a0) u') \<Longrightarrow>
+      Some (y', v') \<in> set_pmf ((m' a0) u') \<Longrightarrow>
       transcript_extends v' u'"
   proof -
     fix m' a0 y' u' v'
     assume m'_in_tail: "m' \<in> set ms"
-      and out: "Some (y', v') \<in> set_dist (execute (m' a0) u')"
+      and out: "Some (y', v') \<in> set_pmf ((m' a0) u')"
     have m'_in: "m' \<in> set (m # ms)"
       using m'_in_tail by simp
     show "transcript_extends v' u'"
@@ -191,9 +136,9 @@ qed
 
 lemma mmap_hash_extends:
   fixes s t :: "('f, 'more) protocol_channel_scheme"
-  assumes outcome: "Some (xs, t) \<in> set_dist (execute (mmap ms) s)"
+  assumes outcome: "Some (xs, t) \<in> set_pmf ((mmap ms) s)"
     and step: "\<And>m x u v. m \<in> set ms \<Longrightarrow>
-      Some (x, v) \<in> set_dist (execute m u) \<Longrightarrow>
+      Some (x, v) \<in> set_pmf (m u) \<Longrightarrow>
       u \<le> v"
   shows "s \<le> t"
   using outcome step
@@ -206,21 +151,21 @@ proof (induction ms arbitrary: xs s t)
 next
   case (Cons m ms)
   from Cons.prems(1) obtain x u xs' where
-    head: "Some (x, u) \<in> set_dist (execute m s)"
-    and tail: "Some (xs', t) \<in> set_dist (execute (mmap ms) u)"
-    by (auto elim!: p.set_dist_bindE)
+    head: "Some (x, u) \<in> set_pmf (m s)"
+    and tail: "Some (xs', t) \<in> set_pmf ((mmap ms) u)"
+    by (auto elim!: set_pmf_bindE)
   have m_in: "m \<in> set (m # ms)"
     by simp
   have head_ext: "s \<le> u"
     using Cons.prems(2)[OF m_in head] .
   have tail_step:
     "\<And>m' x' u' v'. m' \<in> set ms \<Longrightarrow>
-      Some (x', v') \<in> set_dist (execute m' u') \<Longrightarrow>
+      Some (x', v') \<in> set_pmf (m' u') \<Longrightarrow>
       u' \<le> v'"
   proof -
     fix m' x' u' v'
     assume m'_in_tail: "m' \<in> set ms"
-      and out: "Some (x', v') \<in> set_dist (execute m' u')"
+      and out: "Some (x', v') \<in> set_pmf (m' u')"
     have m'_in: "m' \<in> set (m # ms)"
       using m'_in_tail by simp
     show "u' \<le> v'"
@@ -234,9 +179,9 @@ qed
 
 lemma mfold_hash_extends:
   fixes s t :: "('f, 'more) protocol_channel_scheme"
-  assumes outcome: "Some (x, t) \<in> set_dist (execute (mfold a ms) s)"
+  assumes outcome: "Some (x, t) \<in> set_pmf ((mfold a ms) s)"
     and step: "\<And>m a0 y u v. m \<in> set ms \<Longrightarrow>
-      Some (y, v) \<in> set_dist (execute (m a0) u) \<Longrightarrow>
+      Some (y, v) \<in> set_pmf ((m a0) u) \<Longrightarrow>
       u \<le> v"
   shows "s \<le> t"
   using outcome step
@@ -249,21 +194,21 @@ proof (induction ms arbitrary: a x s t)
 next
   case (Cons m ms)
   from Cons.prems(1) obtain y u where
-    head: "Some (y, u) \<in> set_dist (execute (m a) s)"
-    and tail: "Some (x, t) \<in> set_dist (execute (mfold y ms) u)"
-    by (auto elim!: p.set_dist_bindE)
+    head: "Some (y, u) \<in> set_pmf ((m a) s)"
+    and tail: "Some (x, t) \<in> set_pmf ((mfold y ms) u)"
+    by (auto elim!: set_pmf_bindE)
   have m_in: "m \<in> set (m # ms)"
     by simp
   have head_ext: "s \<le> u"
     using Cons.prems(2)[OF m_in head] .
   have tail_step:
     "\<And>m' a0 y' u' v'. m' \<in> set ms \<Longrightarrow>
-      Some (y', v') \<in> set_dist (execute (m' a0) u') \<Longrightarrow>
+      Some (y', v') \<in> set_pmf ((m' a0) u') \<Longrightarrow>
       u' \<le> v'"
   proof -
     fix m' a0 y' u' v'
     assume m'_in_tail: "m' \<in> set ms"
-      and out: "Some (y', v') \<in> set_dist (execute (m' a0) u')"
+      and out: "Some (y', v') \<in> set_pmf ((m' a0) u')"
     have m'_in: "m' \<in> set (m # ms)"
       using m'_in_tail by simp
     show "u' \<le> v'"
@@ -277,9 +222,9 @@ next
 
 lemma mmap_preserves_query_counter:
   fixes s t :: "('f, 'more) protocol_channel_scheme"
-  assumes outcome: "Some (xs, t) \<in> set_dist (execute (mmap ms) s)"
+  assumes outcome: "Some (xs, t) \<in> set_pmf ((mmap ms) s)"
     and step: "\<And>m x u v. m \<in> set ms \<Longrightarrow>
-      Some (x, v) \<in> set_dist (execute m u) \<Longrightarrow>
+      Some (x, v) \<in> set_pmf (m u) \<Longrightarrow>
       PQueryCounter v = PQueryCounter u"
   shows "PQueryCounter t = PQueryCounter s"
   using outcome step
@@ -289,21 +234,21 @@ proof (induction ms arbitrary: xs s t)
 next
   case (Cons m ms)
 	  from Cons.prems(1) obtain x u xs' where
-	    head: "Some (x, u) \<in> set_dist (execute m s)"
-	    and tail: "Some (xs', t) \<in> set_dist (execute (mmap ms) u)"
-	    by (auto elim!: p.set_dist_bindE)
+	    head: "Some (x, u) \<in> set_pmf (m s)"
+	    and tail: "Some (xs', t) \<in> set_pmf ((mmap ms) u)"
+	    by (auto elim!: set_pmf_bindE)
 	  have m_in: "m \<in> set (m # ms)"
 	    by simp
 	  have q_head: "PQueryCounter u = PQueryCounter s"
 	    by (rule Cons.prems(2)[OF m_in head])
 	  have tail_step:
 	    "\<And>m' x' u' v'. m' \<in> set ms \<Longrightarrow>
-	      Some (x', v') \<in> set_dist (execute m' u') \<Longrightarrow>
+	      Some (x', v') \<in> set_pmf (m' u') \<Longrightarrow>
 	      PQueryCounter v' = PQueryCounter u'"
 	  proof -
 	    fix m' x' u' v'
 	    assume m'_in_tail: "m' \<in> set ms"
-	      and out: "Some (x', v') \<in> set_dist (execute m' u')"
+	      and out: "Some (x', v') \<in> set_pmf (m' u')"
 	    have m'_in: "m' \<in> set (m # ms)"
 	      using m'_in_tail by simp
 	    show "PQueryCounter v' = PQueryCounter u'"
@@ -317,9 +262,9 @@ qed
 
 lemma mfold_preserves_query_counter:
   fixes s t :: "('f, 'more) protocol_channel_scheme"
-  assumes outcome: "Some (x, t) \<in> set_dist (execute (mfold a ms) s)"
+  assumes outcome: "Some (x, t) \<in> set_pmf ((mfold a ms) s)"
     and step: "\<And>m a0 y u v. m \<in> set ms \<Longrightarrow>
-      Some (y, v) \<in> set_dist (execute (m a0) u) \<Longrightarrow>
+      Some (y, v) \<in> set_pmf ((m a0) u) \<Longrightarrow>
       PQueryCounter v = PQueryCounter u"
   shows "PQueryCounter t = PQueryCounter s"
   using outcome step
@@ -329,21 +274,21 @@ proof (induction ms arbitrary: a x s t)
 next
   case (Cons m ms)
 	  from Cons.prems(1) obtain y u where
-	    head: "Some (y, u) \<in> set_dist (execute (m a) s)"
-	    and tail: "Some (x, t) \<in> set_dist (execute (mfold y ms) u)"
-	    by (auto elim!: p.set_dist_bindE)
+	    head: "Some (y, u) \<in> set_pmf ((m a) s)"
+	    and tail: "Some (x, t) \<in> set_pmf ((mfold y ms) u)"
+	    by (auto elim!: set_pmf_bindE)
 	  have m_in: "m \<in> set (m # ms)"
 	    by simp
 	  have q_head: "PQueryCounter u = PQueryCounter s"
 	    by (rule Cons.prems(2)[OF m_in head])
 	  have tail_step:
 	    "\<And>m' a0 y' u' v'. m' \<in> set ms \<Longrightarrow>
-	      Some (y', v') \<in> set_dist (execute (m' a0) u') \<Longrightarrow>
+	      Some (y', v') \<in> set_pmf ((m' a0) u') \<Longrightarrow>
 	      PQueryCounter v' = PQueryCounter u'"
 	  proof -
 	    fix m' a0 y' u' v'
 	    assume m'_in_tail: "m' \<in> set ms"
-	      and out: "Some (y', v') \<in> set_dist (execute (m' a0) u')"
+	      and out: "Some (y', v') \<in> set_pmf ((m' a0) u')"
 	    have m'_in: "m' \<in> set (m # ms)"
 	      using m'_in_tail by simp
 	    show "PQueryCounter v' = PQueryCounter u'"
@@ -356,479 +301,26 @@ next
 qed
 
 lemma mfold2_send_transcript_extends:
-  assumes "Some ((), t) \<in> set_dist (execute (mfold2 p.send xs) s)"
+  assumes "Some ((), t) \<in> set_pmf ((mfold2 p.send xs) s)"
   shows "transcript_extends t s"
   using p.mfold2_send_outcome[OF assms]
   unfolding transcript_extends_def by auto
 
 lemma mfold2_send_hash_extends:
-  assumes "Some ((), t) \<in> set_dist (execute (mfold2 p.send xs) s)"
+  assumes "Some ((), t) \<in> set_pmf ((mfold2 p.send xs) s)"
   shows "s \<le> t"
   using p.mfold2_send_outcome[OF assms]
   unfolding less_eq_hash_ext_def less_eq_fmap_def by simp
 
 lemma mfold2_send_preserves_query_counter:
-  assumes "Some ((), t) \<in> set_dist (execute (mfold2 p.send xs) s)"
+  assumes "Some ((), t) \<in> set_pmf ((mfold2 p.send xs) s)"
   shows "PQueryCounter t = PQueryCounter s"
   using p.mfold2_send_outcome[OF assms] by simp
-
-lemma fri_commit_transcript_extends:
-  assumes outcome:
-    "Some ((ps', ds', ls', ms'), t) \<in>
-      set_dist (execute (p.fri_commit n ps ds ls ms) s)"
-  shows "transcript_extends t s"
-  using outcome
-proof (induction n arbitrary: ps ds ls ms s ps' ds' ls' ms' t)
-  case 0
-  then show ?case by simp
-next
-  case (Suc n)
-  from Suc.prems obtain s1 b s2 next_poly next_domain next_layer m s3 where
-    send_root: "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
-    and rand: "Some (b, s2) \<in> set_dist (execute p.receive_random_field_element s1)"
-    and next_layer_eq: "p.next_fri_layer (last ps) (last ds) b =
-      (next_poly, next_domain, next_layer)"
-    and create_m: "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
-    and rest: "Some ((ps', ds', ls', ms'), t) \<in>
-      set_dist (execute
-        (p.fri_commit n
-          (ps @ [next_poly])
-          (ds @ [next_domain])
-          (ls @ [next_layer])
-          (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
-  have s_s1: "transcript_extends s1 s"
-    using send_transcript_extends[OF send_root] .
-  have s1_s2: "transcript_extends s2 s1"
-    using receive_random_field_element_transcript_extends[OF rand] .
-  have s2_s3: "transcript_extends s3 s2"
-    using create_transcript_extends[OF create_m] .
-  have s3_t: "transcript_extends t s3"
-    using Suc.IH[OF rest] .
-  show ?case
-    using s_s1 s1_s2 s2_s3 s3_t by (meson transcript_extends_trans)
-qed
-
-lemma fri_commit_replay_data:
-  assumes outcome:
-    "Some ((ps', ds', ls', ms'), t) \<in>
-      set_dist (execute (p.fri_commit n ps ds ls ms) s)"
-  shows "\<exists>roots challenges.
-    length roots = n \<and>
-    length challenges = n \<and>
-    PTranscript t = rev roots @ PTranscript s \<and>
-    PState t = foldl concat (PState s) roots \<and>
-    s \<le> t \<and>
-    (\<forall>i < length roots.
-      fmlookup (HashMap t) (FiatShamirChallenge (foldl concat (PState s) (take (Suc i) roots))) =
-        Some (challenges ! i))"
-  using outcome
-proof (induction n arbitrary: ps ds ls ms s ps' ds' ls' ms' t)
-  case 0
-  then show ?case
-    by (auto simp: p.hash_ext_refl)
-next
-  case (Suc n)
-  from Suc.prems obtain s1 b s2 next_poly next_domain next_layer m s3 where
-    send_root: "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
-    and rand: "Some (b, s2) \<in> set_dist (execute p.receive_random_field_element s1)"
-    and next_layer_eq: "p.next_fri_layer (last ps) (last ds) b =
-      (next_poly, next_domain, next_layer)"
-    and create_m: "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
-    and rest:
-      "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit n
-            (ps @ [next_poly])
-            (ds @ [next_domain])
-            (ls @ [next_layer])
-            (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
-  let ?root = "value (last ms)"
-  have send_res:
-    "s1 = s\<lparr>PState := concat (PState s) ?root, PTranscript := ?root # PTranscript s\<rparr>"
-    using p.send_outcome[OF send_root] .
-  have rand_data:
-    "s1 \<le> s2 \<and>
-     PState s2 = PState s1 \<and>
-     PTranscript s2 = PTranscript s1 \<and>
-     fmlookup (HashMap s2) (FiatShamirChallenge (PState s1)) = Some b"
-    using receive_random_field_element_outcome[OF rand] .
-  have create_state: "PState s3 = PState s2"
-    using create_preserves_state[OF create_m] .
-  have create_tr: "PTranscript s3 = PTranscript s2"
-    using create_preserves_transcript[OF create_m] .
-  have s2_s3: "s2 \<le> s3"
-    using create_hash_extends[OF create_m] .
-  from Suc.IH[OF rest] obtain roots challenges where
-    roots_len: "length roots = n"
-    and challenges_len: "length challenges = n"
-    and tr_t: "PTranscript t = rev roots @ PTranscript s3"
-    and st_t: "PState t = foldl concat (PState s3) roots"
-    and s3_t: "s3 \<le> t"
-    and lookups_tail:
-      "\<forall>i < length roots.
-        fmlookup (HashMap t) (FiatShamirChallenge (foldl concat (PState s3) (take (Suc i) roots))) =
-          Some (challenges ! i)"
-    by blast
-  have s_s1: "s \<le> s1"
-    using send_res unfolding less_eq_hash_ext_def less_eq_fmap_def by simp
-  have s_t: "s \<le> t"
-    using s_s1 rand_data s2_s3 s3_t by (meson p.hash_ext_trans)
-  have s2_t: "s2 \<le> t"
-    using s2_s3 s3_t by (rule p.hash_ext_trans)
-  have lookup_head:
-    "fmlookup (HashMap t) (FiatShamirChallenge (concat (PState s) ?root)) = Some b"
-  proof -
-    have lookup_s2: "fmlookup (HashMap s2) (FiatShamirChallenge (PState s1)) = Some b"
-      using rand_data by simp
-    have "fmlookup (HashMap t) (FiatShamirChallenge (PState s1)) = Some b"
-      using p.hash_extension_lookup[OF lookup_s2 s2_t] .
-    then show ?thesis
-      using send_res by simp
-  qed
-  have tr_final:
-    "PTranscript t = rev (?root # roots) @ PTranscript s"
-    using tr_t create_tr rand_data send_res by simp
-  have st_final:
-    "PState t = foldl concat (PState s) (?root # roots)"
-    using st_t create_state rand_data send_res by simp
-  have lookups:
-    "\<forall>i < length (?root # roots).
-      fmlookup (HashMap t) (FiatShamirChallenge (foldl concat (PState s) (take (Suc i) (?root # roots)))) =
-        Some ((b # challenges) ! i)"
-  proof (intro allI impI)
-    fix i
-    assume i_bound: "i < length (?root # roots)"
-    show "fmlookup (HashMap t) (FiatShamirChallenge (foldl concat (PState s) (take (Suc i) (?root # roots)))) =
-      Some ((b # challenges) ! i)"
-    proof (cases i)
-      case 0
-      then show ?thesis
-        using lookup_head by simp
-    next
-      case (Suc j)
-      then have j_bound: "j < length roots"
-        using i_bound by simp
-      have key_eq:
-        "foldl concat (PState s) (take (Suc (Suc j)) (?root # roots)) =
-          foldl concat (PState s3) (take (Suc j) roots)"
-        using send_res rand_data create_state by simp
-      show ?thesis
-        using lookups_tail j_bound key_eq Suc by simp
-    qed
-  qed
-  show ?case
-  proof (rule exI[where x="?root # roots"])
-    show "\<exists>challenges.
-      length (?root # roots) = Suc n \<and>
-      length challenges = Suc n \<and>
-      PTranscript t = rev (?root # roots) @ PTranscript s \<and>
-      PState t = foldl concat (PState s) (?root # roots) \<and>
-      s \<le> t \<and>
-      (\<forall>i < length (?root # roots).
-        fmlookup (HashMap t)
-          (FiatShamirChallenge (foldl concat (PState s) (take (Suc i) (?root # roots)))) =
-          Some (challenges ! i))"
-    proof (rule exI[where x="b # challenges"])
-      show "length (?root # roots) = Suc n \<and>
-        length (b # challenges) = Suc n \<and>
-        PTranscript t = rev (?root # roots) @ PTranscript s \<and>
-        PState t = foldl concat (PState s) (?root # roots) \<and>
-        s \<le> t \<and>
-        (\<forall>i < length (?root # roots).
-          fmlookup (HashMap t)
-            (FiatShamirChallenge (foldl concat (PState s) (take (Suc i) (?root # roots)))) =
-            Some ((b # challenges) ! i))"
-        using roots_len challenges_len tr_final st_final s_t lookups by simp
-    qed
-  qed
-qed
-
-lemma fri_commit_replay_state:
-  assumes outcome:
-    "Some ((ps', ds', ls', ms'), t) \<in>
-      set_dist (execute (p.fri_commit n ps ds ls ms) s)"
-  shows "\<exists>roots.
-    length roots = n \<and>
-    PTranscript t = rev roots @ PTranscript s \<and>
-    PState t = foldl concat (PState s) roots \<and>
-    s \<le> t"
-  using outcome
-proof (induction n arbitrary: ps ds ls ms s ps' ds' ls' ms' t)
-  case 0
-  then show ?case
-    by (auto simp: p.hash_ext_refl)
-next
-  case (Suc n)
-  from Suc.prems obtain s1 b s2 next_poly next_domain next_layer m s3 where
-    send_root: "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
-    and rand: "Some (b, s2) \<in> set_dist (execute p.receive_random_field_element s1)"
-    and next_layer_eq: "p.next_fri_layer (last ps) (last ds) b =
-      (next_poly, next_domain, next_layer)"
-    and create_m: "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
-    and rest:
-      "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit n
-            (ps @ [next_poly])
-            (ds @ [next_domain])
-            (ls @ [next_layer])
-            (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
-  let ?root = "value (last ms)"
-  have send_res:
-    "s1 = s\<lparr>PState := concat (PState s) ?root, PTranscript := ?root # PTranscript s\<rparr>"
-    using p.send_outcome[OF send_root] .
-  have rand_data:
-    "s1 \<le> s2 \<and> PState s2 = PState s1 \<and> PTranscript s2 = PTranscript s1"
-    using receive_random_field_element_outcome[OF rand] by simp
-  have create_state: "PState s3 = PState s2"
-    using create_preserves_state[OF create_m] .
-  have create_tr: "PTranscript s3 = PTranscript s2"
-    using create_preserves_transcript[OF create_m] .
-  have s_s1: "s \<le> s1"
-    using send_res unfolding less_eq_hash_ext_def less_eq_fmap_def by simp
-  have s2_s3: "s2 \<le> s3"
-    using create_hash_extends[OF create_m] .
-  from Suc.IH[OF rest] obtain roots where
-    roots_len: "length roots = n"
-    and tr_t: "PTranscript t = rev roots @ PTranscript s3"
-    and st_t: "PState t = foldl concat (PState s3) roots"
-    and s3_t: "s3 \<le> t"
-    by blast
-  have tr_final: "PTranscript t = rev (?root # roots) @ PTranscript s"
-    using tr_t create_tr rand_data send_res by simp
-  have st_final: "PState t = foldl concat (PState s) (?root # roots)"
-    using st_t create_state rand_data send_res by simp
-  have s_t: "s \<le> t"
-    using s_s1 rand_data s2_s3 s3_t by (meson p.hash_ext_trans)
-  show ?case
-    by (intro exI[where x="?root # roots"])
-      (use roots_len tr_final st_final s_t in simp)
-qed
-
-lemma fri_commit_successor_layers:
-  assumes outcome:
-    "Some ((ps', ds', ls', ms'), t) \<in>
-      set_dist (execute (p.fri_commit n ps ds ls ms) s)"
-    and lens:
-      "length ps = length ds"
-      "length ds = length ls"
-      "length ls = length ms"
-    and nonempty: "ps \<noteq> []"
-  shows "\<exists>challenges.
-    length challenges = n \<and>
-    (\<forall>j < n.
-      p.next_fri_layer
-        (ps' ! (length ps - 1 + j))
-        (ds' ! (length ps - 1 + j))
-        (challenges ! j) =
-          (ps' ! (length ps + j),
-           ds' ! (length ps + j),
-           ls' ! (length ps + j)))"
-  using outcome lens nonempty
-proof (induction n arbitrary: ps ds ls ms s ps' ds' ls' ms' t)
-  case 0
-  then show ?case by auto
-next
-  case (Suc n)
-  from Suc.prems(1) obtain s1 b s2 next_poly next_domain next_layer m s3 where
-    send_root:
-      "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
-    and rand:
-      "Some (b, s2) \<in> set_dist (execute p.receive_random_field_element s1)"
-    and next_layer_eq:
-      "p.next_fri_layer (last ps) (last ds) b =
-        (next_poly, next_domain, next_layer)"
-    and create_m:
-      "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
-    and rest:
-      "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit n
-            (ps @ [next_poly])
-            (ds @ [next_domain])
-            (ls @ [next_layer])
-            (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
-  have lens_tail:
-    "length (ps @ [next_poly]) = length (ds @ [next_domain])"
-    "length (ds @ [next_domain]) = length (ls @ [next_layer])"
-    "length (ls @ [next_layer]) = length (ms @ [m])"
-    using Suc.prems(2-4) by simp_all
-  have nonempty_tail: "ps @ [next_poly] \<noteq> []"
-    by simp
-  from Suc.IH[OF rest lens_tail nonempty_tail] obtain challenges where
-    challenges_len: "length challenges = n"
-    and tail_layers:
-      "\<forall>j<n.
-        p.next_fri_layer
-          (ps' ! (length (ps @ [next_poly]) - 1 + j))
-          (ds' ! (length (ps @ [next_poly]) - 1 + j))
-          (challenges ! j) =
-            (ps' ! (length (ps @ [next_poly]) + j),
-             ds' ! (length (ps @ [next_poly]) + j),
-             ls' ! (length (ps @ [next_poly]) + j))"
-    by blast
-  have prefix:
-    "take (length (ps @ [next_poly])) ps' = ps @ [next_poly] \<and>
-     take (length (ds @ [next_domain])) ds' = ds @ [next_domain] \<and>
-     take (length (ls @ [next_layer])) ls' = ls @ [next_layer]"
-    using p.fri_commit_preserves_prefix[OF rest] by simp
-  have head_ps: "ps' ! (length ps - 1) = last ps"
-  proof -
-    obtain q where len_ps: "length ps = Suc q"
-      using Suc.prems(5) by (cases ps) auto
-    have idx_lt: "length ps - 1 < length (ps @ [next_poly])"
-      using Suc.prems(5) by simp
-    have ps'_nth: "ps' ! (length ps - 1) =
-      (ps @ [next_poly]) ! (length ps - 1)"
-    proof -
-      have "(take (length (ps @ [next_poly])) ps') ! (length ps - 1) =
-        (ps @ [next_poly]) ! (length ps - 1)"
-        using conjunct1[OF prefix] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ps @ [next_poly]) ! (length ps - 1) = ps ! (length ps - 1)"
-      using len_ps by (simp add: nth_append)
-    have last_ps: "last ps = ps ! (length ps - 1)"
-      using Suc.prems(5) by (simp add: last_conv_nth)
-    show ?thesis
-      using ps'_nth append_nth last_ps by simp
-  qed
-  have head_ds: "ds' ! (length ps - 1) = last ds"
-  proof -
-    have ds_ne: "ds \<noteq> []"
-      using Suc.prems(2,5) by auto
-    obtain q where len_ds: "length ds = Suc q"
-      using ds_ne by (cases ds) auto
-    have idx_lt: "length ps - 1 < length (ds @ [next_domain])"
-      using Suc.prems(2,5) by simp
-    have ds'_nth: "ds' ! (length ps - 1) =
-      (ds @ [next_domain]) ! (length ps - 1)"
-    proof -
-      have "(take (length (ds @ [next_domain])) ds') ! (length ps - 1) =
-        (ds @ [next_domain]) ! (length ps - 1)"
-        using conjunct1[OF conjunct2[OF prefix]] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ds @ [next_domain]) ! (length ps - 1) = ds ! (length ds - 1)"
-      using Suc.prems(2) len_ds by (simp add: nth_append)
-    have last_ds: "last ds = ds ! (length ds - 1)"
-      using ds_ne by (simp add: last_conv_nth)
-    show ?thesis
-      using ds'_nth append_nth last_ds by simp
-  qed
-  have head_next_ps: "ps' ! length ps = next_poly"
-  proof -
-    have pref: "take (Suc (length ps)) ps' = ps @ [next_poly]"
-      using conjunct1[OF prefix] by simp
-    have "ps' ! length ps = (take (Suc (length ps)) ps') ! length ps"
-      by simp
-    also have "... = next_poly"
-      using pref by simp
-    finally show ?thesis .
-  qed
-  have head_next_ds: "ds' ! length ps = next_domain"
-  proof -
-    have pref: "take (Suc (length ds)) ds' = ds @ [next_domain]"
-      using conjunct1[OF conjunct2[OF prefix]] Suc.prems(2) by simp
-    have "ds' ! length ps = (take (Suc (length ds)) ds') ! length ps"
-      using Suc.prems(2) by simp
-    also have "... = next_domain"
-      using pref Suc.prems(2) by simp
-    finally show ?thesis .
-  qed
-  have head_next_ls: "ls' ! length ps = next_layer"
-  proof -
-    have pref: "take (Suc (length ls)) ls' = ls @ [next_layer]"
-      using conjunct2[OF conjunct2[OF prefix]] Suc.prems(2,3) by simp
-    have "ls' ! length ps = (take (Suc (length ls)) ls') ! length ps"
-      using Suc.prems(2,3) by simp
-    also have "... = next_layer"
-      using pref Suc.prems(2,3) by simp
-    finally show ?thesis .
-  qed
-  have layers:
-    "\<forall>j < Suc n.
-      p.next_fri_layer
-        (ps' ! (length ps - 1 + j))
-        (ds' ! (length ps - 1 + j))
-        ((b # challenges) ! j) =
-          (ps' ! (length ps + j),
-           ds' ! (length ps + j),
-           ls' ! (length ps + j))"
-  proof (intro allI impI)
-    fix j
-    assume j_bound: "j < Suc n"
-    show "p.next_fri_layer
-        (ps' ! (length ps - 1 + j))
-        (ds' ! (length ps - 1 + j))
-        ((b # challenges) ! j) =
-          (ps' ! (length ps + j),
-           ds' ! (length ps + j),
-           ls' ! (length ps + j))"
-    proof (cases j)
-      case 0
-      then show ?thesis
-        using next_layer_eq head_ps head_ds head_next_ps head_next_ds head_next_ls
-        by simp
-    next
-      case (Suc k)
-      then have k_bound: "k < n"
-        using j_bound by simp
-      have idx1:
-        "length (ps @ [next_poly]) - 1 + k = length ps + k"
-        by simp
-      have idx2:
-        "length (ps @ [next_poly]) + k = length ps + Suc k"
-        by simp
-      have idx_current:
-        "length ps - 1 + Suc k = length ps + k"
-      proof -
-        obtain q where "length ps = Suc q"
-          using Suc.prems(5) by (cases ps) auto
-        then show ?thesis by simp
-      qed
-      have idx_left:
-        "Suc (length ps - 1 + k) = length ps + k"
-      proof -
-        obtain q where "length ps = Suc q"
-          using Suc.prems(5) by (cases ps) auto
-        then show ?thesis by simp
-      qed
-      have tail_k:
-        "p.next_fri_layer
-          (ps' ! (length ps + k))
-          (ds' ! (length ps + k))
-          (challenges ! k) =
-            (ps' ! Suc (length ps + k),
-             ds' ! Suc (length ps + k),
-             ls' ! Suc (length ps + k))"
-        using tail_layers k_bound by simp
-      show ?thesis
-        unfolding Suc
-        apply (subst idx_current)
-        apply (subst idx_current)
-        using tail_k
-        apply simp
-        done
-    qed
-  qed
-  show ?case
-    by (intro exI[where x="b # challenges"])
-      (use challenges_len layers in simp)
-qed
 
 lemma fri_commit_replay_successor_data:
   assumes outcome:
     "Some ((ps', ds', ls', ms'), t) \<in>
-      set_dist (execute (p.fri_commit n ps ds ls ms) s)"
+      set_pmf ((p.fri_commit n ps ds ls ms) s)"
     and lens:
       "length ps = length ds"
       "length ds = length ls"
@@ -862,23 +354,22 @@ next
   case (Suc n)
   from Suc.prems(1) obtain s1 b s2 next_poly next_domain next_layer m s3 where
     send_root:
-      "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
+      "Some ((), s1) \<in> set_pmf ((p.send (value (last ms))) s)"
     and rand:
-      "Some (b, s2) \<in> set_dist (execute p.receive_random_field_element s1)"
+      "Some (b, s2) \<in> set_pmf (p.receive_random_field_element s1)"
     and next_layer_eq:
       "p.next_fri_layer (last ps) (last ds) b =
         (next_poly, next_domain, next_layer)"
     and create_m:
-      "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
+      "Some (m, s3) \<in> set_pmf ((p.create next_layer) s2)"
     and rest:
       "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit n
+        set_pmf ((p.fri_commit n
             (ps @ [next_poly])
             (ds @ [next_domain])
             (ls @ [next_layer])
             (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
+    by (auto simp: Let_def split: prod.splits elim!: set_pmf_bindE)
   let ?root = "value (last ms)"
   have lens_tail:
     "length (ps @ [next_poly]) = length (ds @ [next_domain])"
@@ -980,109 +471,33 @@ next
      take (length (ls @ [next_layer])) ls' = ls @ [next_layer] \<and>
      take (length (ms @ [m])) ms' = ms @ [m]"
     using p.fri_commit_preserves_prefix[OF rest] by simp
+  have ms_ne: "ms \<noteq> []"
+    using Suc.prems(2-5) by auto
   have head_ms: "ms' ! (length ms - 1) = last ms"
-  proof -
-    have ms_ne: "ms \<noteq> []"
-      using Suc.prems(2-5) by auto
-    obtain q where len_ms: "length ms = Suc q"
-      using ms_ne by (cases ms) auto
-    have idx_lt: "length ms - 1 < length (ms @ [m])"
-      using ms_ne by simp
-    have ms'_nth: "ms' ! (length ms - 1) =
-      (ms @ [m]) ! (length ms - 1)"
-    proof -
-      have "(take (length (ms @ [m])) ms') ! (length ms - 1) =
-        (ms @ [m]) ! (length ms - 1)"
-        using conjunct2[OF conjunct2[OF conjunct2[OF prefix]]] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ms @ [m]) ! (length ms - 1) = ms ! (length ms - 1)"
-      using len_ms by (simp add: nth_append)
-    have last_ms: "last ms = ms ! (length ms - 1)"
-      using ms_ne by (simp add: last_conv_nth)
-    show ?thesis
-      using ms'_nth append_nth last_ms by simp
-  qed
+    using arg_cong[OF conjunct2[OF conjunct2[OF conjunct2[OF prefix]]],
+        where f="\<lambda>xs. xs ! (length ms - 1)"] ms_ne
+    by (simp add: nth_append last_conv_nth)
   have head_ps: "ps' ! (length ps - 1) = last ps"
-  proof -
-    obtain q where len_ps: "length ps = Suc q"
-      using Suc.prems(5) by (cases ps) auto
-    have idx_lt: "length ps - 1 < length (ps @ [next_poly])"
-      using Suc.prems(5) by simp
-    have ps'_nth: "ps' ! (length ps - 1) =
-      (ps @ [next_poly]) ! (length ps - 1)"
-    proof -
-      have "(take (length (ps @ [next_poly])) ps') ! (length ps - 1) =
-        (ps @ [next_poly]) ! (length ps - 1)"
-        using conjunct1[OF prefix] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ps @ [next_poly]) ! (length ps - 1) = ps ! (length ps - 1)"
-      using len_ps by (simp add: nth_append)
-    have last_ps: "last ps = ps ! (length ps - 1)"
-      using Suc.prems(5) by (simp add: last_conv_nth)
-    show ?thesis
-      using ps'_nth append_nth last_ps by simp
-  qed
+    using arg_cong[OF conjunct1[OF prefix],
+        where f="\<lambda>xs. xs ! (length ps - 1)"] Suc.prems(5)
+    by (simp add: nth_append last_conv_nth)
+  have ds_ne: "ds \<noteq> []"
+    using Suc.prems(2,5) by auto
   have head_ds: "ds' ! (length ps - 1) = last ds"
-  proof -
-    have ds_ne: "ds \<noteq> []"
-      using Suc.prems(2,5) by auto
-    obtain q where len_ds: "length ds = Suc q"
-      using ds_ne by (cases ds) auto
-    have idx_lt: "length ps - 1 < length (ds @ [next_domain])"
-      using Suc.prems(2,5) by simp
-    have ds'_nth: "ds' ! (length ps - 1) =
-      (ds @ [next_domain]) ! (length ps - 1)"
-    proof -
-      have "(take (length (ds @ [next_domain])) ds') ! (length ps - 1) =
-        (ds @ [next_domain]) ! (length ps - 1)"
-        using conjunct1[OF conjunct2[OF prefix]] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ds @ [next_domain]) ! (length ps - 1) = ds ! (length ds - 1)"
-      using Suc.prems(2) len_ds by (simp add: nth_append)
-    have last_ds: "last ds = ds ! (length ds - 1)"
-      using ds_ne by (simp add: last_conv_nth)
-    show ?thesis
-      using ds'_nth append_nth last_ds by simp
-  qed
+    using arg_cong[OF conjunct1[OF conjunct2[OF prefix]],
+        where f="\<lambda>xs. xs ! (length ds - 1)"] Suc.prems(2,5) ds_ne
+    by (auto simp: nth_append last_conv_nth)
   have head_next_ps: "ps' ! length ps = next_poly"
-  proof -
-    have pref: "take (Suc (length ps)) ps' = ps @ [next_poly]"
-      using conjunct1[OF prefix] by simp
-    have "ps' ! length ps = (take (Suc (length ps)) ps') ! length ps"
-      by simp
-    also have "... = next_poly"
-      using pref by simp
-    finally show ?thesis .
-  qed
+    using arg_cong[OF conjunct1[OF prefix], where f="\<lambda>xs. xs ! length ps"]
+    by simp
   have head_next_ds: "ds' ! length ps = next_domain"
-  proof -
-    have pref: "take (Suc (length ds)) ds' = ds @ [next_domain]"
-      using conjunct1[OF conjunct2[OF prefix]] Suc.prems(2) by simp
-    have "ds' ! length ps = (take (Suc (length ds)) ds') ! length ps"
-      using Suc.prems(2) by simp
-    also have "... = next_domain"
-      using pref Suc.prems(2) by simp
-    finally show ?thesis .
-  qed
+    using arg_cong[OF conjunct1[OF conjunct2[OF prefix]],
+        where f="\<lambda>xs. xs ! length ds"] Suc.prems(2)
+    by simp
   have head_next_ls: "ls' ! length ps = next_layer"
-  proof -
-    have pref: "take (Suc (length ls)) ls' = ls @ [next_layer]"
-      using conjunct2[OF conjunct2[OF prefix]] Suc.prems(2,3) by simp
-    have "ls' ! length ps = (take (Suc (length ls)) ls') ! length ps"
-      using Suc.prems(2,3) by simp
-    also have "... = next_layer"
-      using pref Suc.prems(2,3) by simp
-    finally show ?thesis .
-  qed
+    using arg_cong[OF conjunct1[OF conjunct2[OF conjunct2[OF prefix]]],
+        where f="\<lambda>xs. xs ! length ls"] Suc.prems(2,3)
+    by simp
   have layers:
     "\<forall>j < Suc n.
       p.next_fri_layer
@@ -1177,8 +592,7 @@ qed
 lemma fri_commit_initial_replay_successor_data:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute
-        (p.fri_commit n [cp] [d] [l] [m]) s)"
+      set_pmf ((p.fri_commit n [cp] [d] [l] [m]) s)"
   shows "\<exists>roots challenges.
     length roots = n \<and>
     length challenges = n \<and>
@@ -1253,21 +667,21 @@ qed
 
 lemma fri_commit_with_replay_successor_data:
   assumes send_counter:
-      "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+      "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
         counter t = counter s"
     and receiver_data:
-      "\<And>b s t. Some (b, t) \<in> set_dist (execute receive_challenge s) \<Longrightarrow>
+      "\<And>b s t. Some (b, t) \<in> set_pmf (receive_challenge s) \<Longrightarrow>
         s \<le> t \<and>
         PState t = PState s \<and>
         PTranscript t = PTranscript s \<and>
         counter t = Suc (counter s) \<and>
         fmlookup (HashMap t) (tag (counter s) (PState s)) = Some b"
     and create_counter:
-      "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+      "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
         counter t = counter s"
     and outcome:
       "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute (p.fri_commit_with receive_challenge n ps ds ls ms) s)"
+        set_pmf ((p.fri_commit_with receive_challenge n ps ds ls ms) s)"
     and lens:
       "length ps = length ds"
       "length ds = length ls"
@@ -1304,23 +718,22 @@ next
   case (Suc n)
   from Suc.prems(1) obtain s1 b s2 next_poly next_domain next_layer m s3 where
     send_root:
-      "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
+      "Some ((), s1) \<in> set_pmf ((p.send (value (last ms))) s)"
     and rand:
-      "Some (b, s2) \<in> set_dist (execute receive_challenge s1)"
+      "Some (b, s2) \<in> set_pmf (receive_challenge s1)"
     and next_layer_eq:
       "p.next_fri_layer (last ps) (last ds) b =
         (next_poly, next_domain, next_layer)"
     and create_m:
-      "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
+      "Some (m, s3) \<in> set_pmf ((p.create next_layer) s2)"
     and rest:
       "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit_with receive_challenge n
+        set_pmf ((p.fri_commit_with receive_challenge n
             (ps @ [next_poly])
             (ds @ [next_domain])
             (ls @ [next_layer])
             (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
+    by (auto simp: Let_def split: prod.splits elim!: set_pmf_bindE)
   let ?root = "value (last ms)"
   have lens_tail:
     "length (ps @ [next_poly]) = length (ds @ [next_domain])"
@@ -1442,109 +855,33 @@ next
      take (length (ls @ [next_layer])) ls' = ls @ [next_layer] \<and>
      take (length (ms @ [m])) ms' = ms @ [m]"
     using p.fri_commit_with_preserves_prefix[OF rest] by simp
+  have ms_ne: "ms \<noteq> []"
+    using Suc.prems(2-5) by auto
   have head_ms: "ms' ! (length ms - 1) = last ms"
-  proof -
-    have ms_ne: "ms \<noteq> []"
-      using Suc.prems(2-5) by auto
-    obtain q where len_ms: "length ms = Suc q"
-      using ms_ne by (cases ms) auto
-    have idx_lt: "length ms - 1 < length (ms @ [m])"
-      using ms_ne by simp
-    have ms'_nth: "ms' ! (length ms - 1) =
-      (ms @ [m]) ! (length ms - 1)"
-    proof -
-      have "(take (length (ms @ [m])) ms') ! (length ms - 1) =
-        (ms @ [m]) ! (length ms - 1)"
-        using conjunct2[OF conjunct2[OF conjunct2[OF prefix]]] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ms @ [m]) ! (length ms - 1) = ms ! (length ms - 1)"
-      using len_ms by (simp add: nth_append)
-    have last_ms: "last ms = ms ! (length ms - 1)"
-      using ms_ne by (simp add: last_conv_nth)
-    show ?thesis
-      using ms'_nth append_nth last_ms by simp
-  qed
+    using arg_cong[OF conjunct2[OF conjunct2[OF conjunct2[OF prefix]]],
+        where f="\<lambda>xs. xs ! (length ms - 1)"] ms_ne
+    by (simp add: nth_append last_conv_nth)
   have head_ps: "ps' ! (length ps - 1) = last ps"
-  proof -
-    obtain q where len_ps: "length ps = Suc q"
-      using Suc.prems(5) by (cases ps) auto
-    have idx_lt: "length ps - 1 < length (ps @ [next_poly])"
-      using Suc.prems(5) by simp
-    have ps'_nth: "ps' ! (length ps - 1) =
-      (ps @ [next_poly]) ! (length ps - 1)"
-    proof -
-      have "(take (length (ps @ [next_poly])) ps') ! (length ps - 1) =
-        (ps @ [next_poly]) ! (length ps - 1)"
-        using conjunct1[OF prefix] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ps @ [next_poly]) ! (length ps - 1) = ps ! (length ps - 1)"
-      using len_ps by (simp add: nth_append)
-    have last_ps: "last ps = ps ! (length ps - 1)"
-      using Suc.prems(5) by (simp add: last_conv_nth)
-    show ?thesis
-      using ps'_nth append_nth last_ps by simp
-  qed
+    using arg_cong[OF conjunct1[OF prefix],
+        where f="\<lambda>xs. xs ! (length ps - 1)"] Suc.prems(5)
+    by (simp add: nth_append last_conv_nth)
+  have ds_ne: "ds \<noteq> []"
+    using Suc.prems(2,5) by auto
   have head_ds: "ds' ! (length ps - 1) = last ds"
-  proof -
-    have ds_ne: "ds \<noteq> []"
-      using Suc.prems(2,5) by auto
-    obtain q where len_ds: "length ds = Suc q"
-      using ds_ne by (cases ds) auto
-    have idx_lt: "length ps - 1 < length (ds @ [next_domain])"
-      using Suc.prems(2,5) by simp
-    have ds'_nth: "ds' ! (length ps - 1) =
-      (ds @ [next_domain]) ! (length ps - 1)"
-    proof -
-      have "(take (length (ds @ [next_domain])) ds') ! (length ps - 1) =
-        (ds @ [next_domain]) ! (length ps - 1)"
-        using conjunct1[OF conjunct2[OF prefix]] by simp
-      then show ?thesis
-        using idx_lt by simp
-    qed
-    have append_nth:
-      "(ds @ [next_domain]) ! (length ps - 1) = ds ! (length ds - 1)"
-      using Suc.prems(2) len_ds by (simp add: nth_append)
-    have last_ds: "last ds = ds ! (length ds - 1)"
-      using ds_ne by (simp add: last_conv_nth)
-    show ?thesis
-      using ds'_nth append_nth last_ds by simp
-  qed
+    using arg_cong[OF conjunct1[OF conjunct2[OF prefix]],
+        where f="\<lambda>xs. xs ! (length ds - 1)"] Suc.prems(2,5) ds_ne
+    by (auto simp: nth_append last_conv_nth)
   have head_next_ps: "ps' ! length ps = next_poly"
-  proof -
-    have pref: "take (Suc (length ps)) ps' = ps @ [next_poly]"
-      using conjunct1[OF prefix] by simp
-    have "ps' ! length ps = (take (Suc (length ps)) ps') ! length ps"
-      by simp
-    also have "... = next_poly"
-      using pref by simp
-    finally show ?thesis .
-  qed
+    using arg_cong[OF conjunct1[OF prefix], where f="\<lambda>xs. xs ! length ps"]
+    by simp
   have head_next_ds: "ds' ! length ps = next_domain"
-  proof -
-    have pref: "take (Suc (length ds)) ds' = ds @ [next_domain]"
-      using conjunct1[OF conjunct2[OF prefix]] Suc.prems(2) by simp
-    have "ds' ! length ps = (take (Suc (length ds)) ds') ! length ps"
-      using Suc.prems(2) by simp
-    also have "... = next_domain"
-      using pref Suc.prems(2) by simp
-    finally show ?thesis .
-  qed
+    using arg_cong[OF conjunct1[OF conjunct2[OF prefix]],
+        where f="\<lambda>xs. xs ! length ds"] Suc.prems(2)
+    by simp
   have head_next_ls: "ls' ! length ps = next_layer"
-  proof -
-    have pref: "take (Suc (length ls)) ls' = ls @ [next_layer]"
-      using conjunct2[OF conjunct2[OF prefix]] Suc.prems(2,3) by simp
-    have "ls' ! length ps = (take (Suc (length ls)) ls') ! length ps"
-      using Suc.prems(2,3) by simp
-    also have "... = next_layer"
-      using pref Suc.prems(2,3) by simp
-    finally show ?thesis .
-  qed
+    using arg_cong[OF conjunct1[OF conjunct2[OF conjunct2[OF prefix]]],
+        where f="\<lambda>xs. xs ! length ls"] Suc.prems(2,3)
+    by simp
   have layers:
     "\<forall>j < Suc n.
       p.next_fri_layer
@@ -1687,18 +1024,17 @@ qed
 lemma fri_commit_with_preserves_counter:
   fixes counter :: "'f protocol_channel \<Rightarrow> nat"
   assumes send_counter:
-      "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+      "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
         counter t = counter s"
     and receiver_counter:
-      "\<And>b s t. Some (b, t) \<in> set_dist (execute receive_challenge s) \<Longrightarrow>
+      "\<And>b s t. Some (b, t) \<in> set_pmf (receive_challenge s) \<Longrightarrow>
         counter t = counter s"
     and create_counter:
-      "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+      "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
         counter t = counter s"
     and outcome:
       "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit_with receive_challenge n ps ds ls ms) s)"
+        set_pmf ((p.fri_commit_with receive_challenge n ps ds ls ms) s)"
   shows "counter t = counter s"
   using outcome
 proof (induction n arbitrary: ps ds ls ms s ps' ds' ls' ms' t)
@@ -1707,22 +1043,21 @@ proof (induction n arbitrary: ps ds ls ms s ps' ds' ls' ms' t)
 next
   case (Suc n)
   from Suc.prems obtain s1 b s2 next_poly next_domain next_layer m s3 where
-    send_root: "Some ((), s1) \<in> set_dist (execute (p.send (value (last ms))) s)"
-    and rand: "Some (b, s2) \<in> set_dist (execute receive_challenge s1)"
+    send_root: "Some ((), s1) \<in> set_pmf ((p.send (value (last ms))) s)"
+    and rand: "Some (b, s2) \<in> set_pmf (receive_challenge s1)"
     and next_layer_eq:
       "p.next_fri_layer (last ps) (last ds) b =
         (next_poly, next_domain, next_layer)"
     and create_m:
-      "Some (m, s3) \<in> set_dist (execute (p.create next_layer) s2)"
+      "Some (m, s3) \<in> set_pmf ((p.create next_layer) s2)"
     and rest:
       "Some ((ps', ds', ls', ms'), t) \<in>
-        set_dist (execute
-          (p.fri_commit_with receive_challenge n
+        set_pmf ((p.fri_commit_with receive_challenge n
             (ps @ [next_poly])
             (ds @ [next_domain])
             (ls @ [next_layer])
             (ms @ [m])) s3)"
-    by (auto simp: Let_def split: prod.splits elim!: p.set_dist_bindE)
+    by (auto simp: Let_def split: prod.splits elim!: set_pmf_bindE)
   have c_s1: "counter s1 = counter s"
     by (rule send_counter[OF send_root])
   have c_s2: "counter s2 = counter s1"
@@ -1738,19 +1073,19 @@ qed
 lemma trace_fri_commit_preserves_alpha_counter:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.trace_fri_commit n ps0 ds0 ls0 ms0) s)"
+      set_pmf ((p.trace_fri_commit n ps0 ds0 ls0 ms0) s)"
   shows "PAlphaCounter t = PAlphaCounter s"
 proof -
   have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+    "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
       PAlphaCounter t = PAlphaCounter s"
     using p.send_outcome by fastforce
   have receiver_counter:
-    "\<And>b s t. Some (b, t) \<in> set_dist (execute p.receive_trace_fri_challenge s) \<Longrightarrow>
+    "\<And>b s t. Some (b, t) \<in> set_pmf (p.receive_trace_fri_challenge s) \<Longrightarrow>
       PAlphaCounter t = PAlphaCounter s"
     using p.receive_trace_fri_challenge_counter_outcome by fastforce
   have create_counter:
-    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+    "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
       PAlphaCounter t = PAlphaCounter s"
     by (rule p.create_preserves_channel(5))
   show ?thesis
@@ -1764,19 +1099,19 @@ qed
 lemma trace_fri_commit_preserves_composition_counter:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.trace_fri_commit n ps0 ds0 ls0 ms0) s)"
+      set_pmf ((p.trace_fri_commit n ps0 ds0 ls0 ms0) s)"
   shows "PCompositionFriCounter t = PCompositionFriCounter s"
 proof -
   have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+    "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
       PCompositionFriCounter t = PCompositionFriCounter s"
     using p.send_outcome by fastforce
   have receiver_counter:
-    "\<And>b s t. Some (b, t) \<in> set_dist (execute p.receive_trace_fri_challenge s) \<Longrightarrow>
+    "\<And>b s t. Some (b, t) \<in> set_pmf (p.receive_trace_fri_challenge s) \<Longrightarrow>
       PCompositionFriCounter t = PCompositionFriCounter s"
     using p.receive_trace_fri_challenge_counter_outcome by fastforce
   have create_counter:
-    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+    "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
       PCompositionFriCounter t = PCompositionFriCounter s"
     by (rule p.create_preserves_channel(4))
   show ?thesis
@@ -1787,51 +1122,22 @@ proof -
 	          outcome[unfolded p.trace_fri_commit_def]])
 	qed
 
-lemma fri_commit_preserves_query_counter:
-  assumes outcome:
-    "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.fri_commit n ps0 ds0 ls0 ms0) s)"
-  shows "PQueryCounter t = PQueryCounter s"
-proof -
-  have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
-      PQueryCounter t = PQueryCounter s"
-    using p.send_outcome by fastforce
-  have receiver_counter:
-    "\<And>b s t. Some (b, t) \<in> set_dist (execute p.receive_random_field_element s) \<Longrightarrow>
-      PQueryCounter t = PQueryCounter s"
-    using p.receive_random_field_element_counter_outcome by fastforce
-	  have create_counter:
-	    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
-	      PQueryCounter t = PQueryCounter s"
-	    by (rule p.create_preserves_channel(6))
-	  have outcome':
-	    "Some ((ps, ds, ls, ms), t) \<in>
-	      set_dist (execute
-	        (p.fri_commit_with p.receive_random_field_element n ps0 ds0 ls0 ms0) s)"
-	    using outcome p.fri_commit_with_receive_random_field_element by simp
-	  show ?thesis
-	    by (rule fri_commit_with_preserves_counter[
-	        where counter=PQueryCounter and receive_challenge=p.receive_random_field_element,
-	        OF send_counter receiver_counter create_counter outcome'])
-	qed
-
 lemma trace_fri_commit_preserves_query_counter:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.trace_fri_commit n ps0 ds0 ls0 ms0) s)"
+      set_pmf ((p.trace_fri_commit n ps0 ds0 ls0 ms0) s)"
   shows "PQueryCounter t = PQueryCounter s"
 proof -
   have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+    "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
       PQueryCounter t = PQueryCounter s"
     using p.send_outcome by fastforce
   have receiver_counter:
-    "\<And>b s t. Some (b, t) \<in> set_dist (execute p.receive_trace_fri_challenge s) \<Longrightarrow>
+    "\<And>b s t. Some (b, t) \<in> set_pmf (p.receive_trace_fri_challenge s) \<Longrightarrow>
       PQueryCounter t = PQueryCounter s"
     using p.receive_trace_fri_challenge_counter_outcome by fastforce
   have create_counter:
-    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+    "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
       PQueryCounter t = PQueryCounter s"
     by (rule p.create_preserves_channel(6))
   show ?thesis
@@ -1845,19 +1151,19 @@ qed
 lemma composition_fri_commit_preserves_query_counter:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.composition_fri_commit n ps0 ds0 ls0 ms0) s)"
+      set_pmf ((p.composition_fri_commit n ps0 ds0 ls0 ms0) s)"
   shows "PQueryCounter t = PQueryCounter s"
 proof -
   have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+    "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
       PQueryCounter t = PQueryCounter s"
     using p.send_outcome by fastforce
   have receiver_counter:
-    "\<And>b s t. Some (b, t) \<in> set_dist (execute p.receive_composition_fri_challenge s) \<Longrightarrow>
+    "\<And>b s t. Some (b, t) \<in> set_pmf (p.receive_composition_fri_challenge s) \<Longrightarrow>
       PQueryCounter t = PQueryCounter s"
     using p.receive_composition_fri_challenge_counter_outcome by fastforce
   have create_counter:
-    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+    "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
       PQueryCounter t = PQueryCounter s"
     by (rule p.create_preserves_channel(6))
   show ?thesis
@@ -1871,8 +1177,7 @@ qed
 lemma trace_fri_commit_initial_replay_successor_data:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute
-        (p.trace_fri_commit n [cp] [d] [l] [m]) s)"
+      set_pmf ((p.trace_fri_commit n [cp] [d] [l] [m]) s)"
   shows "\<exists>roots challenges.
     length roots = n \<and>
     length challenges = n \<and>
@@ -1893,17 +1198,17 @@ lemma trace_fri_commit_initial_replay_successor_data:
           (ps ! Suc j, ds ! Suc j, ls ! Suc j))"
 proof -
   have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+    "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
       PTraceFriCounter t = PTraceFriCounter s"
   proof -
     fix x s t
-    assume send: "Some ((), t) \<in> set_dist (execute (p.send x) s)"
+    assume send: "Some ((), t) \<in> set_pmf ((p.send x) s)"
     show "PTraceFriCounter t = PTraceFriCounter s"
       using p.send_outcome[OF send] by simp
   qed
   have receiver:
     "\<And>b s t. Some (b, t) \<in>
-        set_dist (execute p.receive_trace_fri_challenge s) \<Longrightarrow>
+        set_pmf (p.receive_trace_fri_challenge s) \<Longrightarrow>
       s \<le> t \<and>
       PState t = PState s \<and>
       PTranscript t = PTranscript s \<and>
@@ -1913,7 +1218,7 @@ proof -
   proof -
     fix b s t
     assume rand:
-      "Some (b, t) \<in> set_dist (execute p.receive_trace_fri_challenge s)"
+      "Some (b, t) \<in> set_pmf (p.receive_trace_fri_challenge s)"
     show "s \<le> t \<and>
       PState t = PState s \<and>
       PTranscript t = PTranscript s \<and>
@@ -1925,7 +1230,7 @@ proof -
       by simp
   qed
   have create_counter:
-    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+    "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
       PTraceFriCounter t = PTraceFriCounter s"
     by (rule p.create_preserves_channel(3))
   have data:
@@ -1961,8 +1266,7 @@ qed
 lemma composition_fri_commit_initial_replay_successor_data:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute
-        (p.composition_fri_commit n [cp] [d] [l] [m]) s)"
+      set_pmf ((p.composition_fri_commit n [cp] [d] [l] [m]) s)"
   shows "\<exists>roots challenges.
     length roots = n \<and>
     length challenges = n \<and>
@@ -1983,17 +1287,17 @@ lemma composition_fri_commit_initial_replay_successor_data:
           (ps ! Suc j, ds ! Suc j, ls ! Suc j))"
 proof -
   have send_counter:
-    "\<And>x s t. Some ((), t) \<in> set_dist (execute (p.send x) s) \<Longrightarrow>
+    "\<And>x s t. Some ((), t) \<in> set_pmf ((p.send x) s) \<Longrightarrow>
       PCompositionFriCounter t = PCompositionFriCounter s"
   proof -
     fix x s t
-    assume send: "Some ((), t) \<in> set_dist (execute (p.send x) s)"
+    assume send: "Some ((), t) \<in> set_pmf ((p.send x) s)"
     show "PCompositionFriCounter t = PCompositionFriCounter s"
       using p.send_outcome[OF send] by simp
   qed
   have receiver:
     "\<And>b s t. Some (b, t) \<in>
-        set_dist (execute p.receive_composition_fri_challenge s) \<Longrightarrow>
+        set_pmf (p.receive_composition_fri_challenge s) \<Longrightarrow>
       s \<le> t \<and>
       PState t = PState s \<and>
       PTranscript t = PTranscript s \<and>
@@ -2004,7 +1308,7 @@ proof -
     fix b s t
     assume rand:
       "Some (b, t) \<in>
-        set_dist (execute p.receive_composition_fri_challenge s)"
+        set_pmf (p.receive_composition_fri_challenge s)"
     show "s \<le> t \<and>
       PState t = PState s \<and>
       PTranscript t = PTranscript s \<and>
@@ -2016,7 +1320,7 @@ proof -
       by simp
   qed
   have create_counter:
-    "\<And>xs m s t. Some (m, t) \<in> set_dist (execute (p.create xs) s) \<Longrightarrow>
+    "\<And>xs m s t. Some (m, t) \<in> set_pmf ((p.create xs) s) \<Longrightarrow>
       PCompositionFriCounter t = PCompositionFriCounter s"
     by (rule p.create_preserves_channel(4))
   have data:
@@ -2052,8 +1356,7 @@ qed
 lemma fri_commit_initial_heads:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute
-        (p.fri_commit n [cp] [d] [l] [m]) s)"
+      set_pmf ((p.fri_commit n [cp] [d] [l] [m]) s)"
   shows
     "ps ! 0 = cp"
     "ds ! 0 = d"
@@ -2085,8 +1388,7 @@ qed
 lemma trace_fri_commit_initial_heads:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute
-        (p.trace_fri_commit n [cp] [d] [l] [m]) s)"
+      set_pmf ((p.trace_fri_commit n [cp] [d] [l] [m]) s)"
   shows
     "ps ! 0 = cp"
     "ds ! 0 = d"
@@ -2118,8 +1420,7 @@ qed
 lemma composition_fri_commit_initial_heads:
   assumes outcome:
     "Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute
-        (p.composition_fri_commit n [cp] [d] [l] [m]) s)"
+      set_pmf ((p.composition_fri_commit n [cp] [d] [l] [m]) s)"
   shows
     "ps ! 0 = cp"
     "ds ! 0 = d"
@@ -2151,27 +1452,21 @@ qed
 definition fri_commit_outcome where
   "fri_commit_outcome n cp d l m ps ds ls ms s t \<longleftrightarrow>
     Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.fri_commit n [cp] [d] [l] [m]) s) \<or>
+      set_pmf ((p.fri_commit n [cp] [d] [l] [m]) s) \<or>
     Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.trace_fri_commit n [cp] [d] [l] [m]) s) \<or>
+      set_pmf ((p.trace_fri_commit n [cp] [d] [l] [m]) s) \<or>
     Some ((ps, ds, ls, ms), t) \<in>
-      set_dist (execute (p.composition_fri_commit n [cp] [d] [l] [m]) s)"
-
-lemma fri_commit_outcomeI:
-  assumes "Some ((ps, ds, ls, ms), t) \<in>
-    set_dist (execute (p.fri_commit n [cp] [d] [l] [m]) s)"
-  shows "fri_commit_outcome n cp d l m ps ds ls ms s t"
-  using assms unfolding fri_commit_outcome_def by blast
+      set_pmf ((p.composition_fri_commit n [cp] [d] [l] [m]) s)"
 
 lemma trace_fri_commit_outcomeI:
   assumes "Some ((ps, ds, ls, ms), t) \<in>
-    set_dist (execute (p.trace_fri_commit n [cp] [d] [l] [m]) s)"
+    set_pmf ((p.trace_fri_commit n [cp] [d] [l] [m]) s)"
   shows "fri_commit_outcome n cp d l m ps ds ls ms s t"
   using assms unfolding fri_commit_outcome_def by blast
 
 lemma composition_fri_commit_outcomeI:
   assumes "Some ((ps, ds, ls, ms), t) \<in>
-    set_dist (execute (p.composition_fri_commit n [cp] [d] [l] [m]) s)"
+    set_pmf ((p.composition_fri_commit n [cp] [d] [l] [m]) s)"
   shows "fri_commit_outcome n cp d l m ps ds ls ms s t"
   using assms unfolding fri_commit_outcome_def by blast
 
@@ -2189,7 +1484,7 @@ lemma fri_commit_outcome_initial_heads:
 
 lemma decommit_on_query_step_transcript_extends:
   assumes step_in: "m \<in> set (p.decommit_on_query idx f_merkle)"
-    and outcome: "Some (x, t) \<in> set_dist (execute m s)"
+    and outcome: "Some (x, t) \<in> set_pmf (m s)"
   shows "transcript_extends t s"
 proof -
   from step_in obtain i where
@@ -2200,20 +1495,18 @@ proof -
       }"
     unfolding p.decommit_on_query_def by auto
   from outcome[unfolded m_eq] obtain u where
-    send_leaf: "Some ((), u) \<in> set_dist (execute (p.send (p.f_eval ! i)) s)"
+    send_leaf: "Some ((), u) \<in> set_pmf ((p.send (p.f_eval ! i)) s)"
     and send_path:
       "Some (x, t) \<in>
-        set_dist (execute
-          (mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
-    by (auto elim!: p.set_dist_bindE)
+        set_pmf ((mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
+    by (auto elim!: set_pmf_bindE)
   have s_u: "transcript_extends u s"
     using send_transcript_extends[OF send_leaf] .
   have x_unit: "x = ()"
     by (cases x) simp
   have path_out:
     "Some ((), t) \<in>
-      set_dist (execute
-        (mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
+      set_pmf ((mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
     using send_path x_unit by simp
   have u_t: "transcript_extends t u"
     by (rule mfold2_send_transcript_extends[OF path_out])
@@ -2223,7 +1516,7 @@ qed
 
 lemma decommit_on_query_step_hash_extends:
   assumes step_in: "m \<in> set (p.decommit_on_query idx f_merkle)"
-    and outcome: "Some (x, t) \<in> set_dist (execute m s)"
+    and outcome: "Some (x, t) \<in> set_pmf (m s)"
   shows "s \<le> t"
 proof -
   from step_in obtain i where
@@ -2234,20 +1527,18 @@ proof -
       }"
     unfolding p.decommit_on_query_def by auto
   from outcome[unfolded m_eq] obtain u where
-    send_leaf: "Some ((), u) \<in> set_dist (execute (p.send (p.f_eval ! i)) s)"
+    send_leaf: "Some ((), u) \<in> set_pmf ((p.send (p.f_eval ! i)) s)"
     and send_path:
       "Some (x, t) \<in>
-        set_dist (execute
-          (mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
-    by (auto elim!: p.set_dist_bindE)
+        set_pmf ((mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
+    by (auto elim!: set_pmf_bindE)
   have s_u: "s \<le> u"
     using send_hash_extends[OF send_leaf] .
   have x_unit: "x = ()"
     by (cases x) simp
   have path_out:
     "Some ((), t) \<in>
-      set_dist (execute
-        (mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
+      set_pmf ((mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
     using send_path x_unit by simp
   have u_t: "u \<le> t"
     using mfold2_send_hash_extends[OF path_out] .
@@ -2257,7 +1548,7 @@ proof -
 
 lemma decommit_on_query_step_preserves_query_counter:
   assumes step_in: "m \<in> set (p.decommit_on_query idx f_merkle)"
-    and outcome: "Some (x, t) \<in> set_dist (execute m s)"
+    and outcome: "Some (x, t) \<in> set_pmf (m s)"
   shows "PQueryCounter t = PQueryCounter s"
 proof -
   from step_in obtain i where
@@ -2268,18 +1559,16 @@ proof -
       }"
     unfolding p.decommit_on_query_def by auto
   from outcome[unfolded m_eq] obtain u where
-    send_leaf: "Some ((), u) \<in> set_dist (execute (p.send (p.f_eval ! i)) s)"
+    send_leaf: "Some ((), u) \<in> set_pmf ((p.send (p.f_eval ! i)) s)"
     and send_path:
       "Some (x, t) \<in>
-        set_dist (execute
-          (mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
-    by (auto elim!: p.set_dist_bindE)
+        set_pmf ((mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
+    by (auto elim!: set_pmf_bindE)
   have x_unit: "x = ()"
     by (cases x) simp
   have path_out:
     "Some ((), t) \<in>
-      set_dist (execute
-        (mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
+      set_pmf ((mfold2 p.send (get_authentication_path (length p.f_eval) i f_merkle)) u)"
     using send_path x_unit by simp
   have q_u: "PQueryCounter u = PQueryCounter s"
     using p.send_outcome[OF send_leaf] by simp
@@ -2291,7 +1580,7 @@ qed
 
 lemma decommit_on_fri_layers_step_transcript_extends:
   assumes step_in: "m \<in> set (p.decommit_on_fri_layers fs)"
-    and outcome: "Some (x, t) \<in> set_dist (execute (m idx) s)"
+    and outcome: "Some (x, t) \<in> set_pmf ((m idx) s)"
   shows "transcript_extends t s"
 proof -
   from step_in obtain l tree where
@@ -2312,16 +1601,16 @@ proof -
   let ?idx' = "idx mod ?len"
   let ?sidx = "(?idx' + (?len div 2)) mod ?len"
   from outcome[unfolded m_eq Let_def] obtain u1 u2 u3 u4 where
-    send_xp: "Some ((), u1) \<in> set_dist (execute (p.send (l ! ?idx')) s)"
+    send_xp: "Some ((), u1) \<in> set_pmf ((p.send (l ! ?idx')) s)"
     and path_xp:
       "Some ((), u2) \<in>
-        set_dist (execute (mfold2 p.send (get_authentication_path ?len ?idx' tree)) u1)"
-    and send_xn: "Some ((), u3) \<in> set_dist (execute (p.send (l ! ?sidx)) u2)"
+        set_pmf ((mfold2 p.send (get_authentication_path ?len ?idx' tree)) u1)"
+    and send_xn: "Some ((), u3) \<in> set_pmf ((p.send (l ! ?sidx)) u2)"
     and path_xn:
       "Some ((), u4) \<in>
-        set_dist (execute (mfold2 p.send (get_authentication_path ?len ?sidx tree)) u3)"
-    and ret: "Some (x, t) \<in> set_dist (execute (return ?idx') u4)"
-    by (auto elim!: p.set_dist_bindE)
+        set_pmf ((mfold2 p.send (get_authentication_path ?len ?sidx tree)) u3)"
+    and ret: "Some (x, t) \<in> set_pmf ((return ?idx') u4)"
+    by (auto elim!: set_pmf_bindE)
   have s_u1: "transcript_extends u1 s"
     using send_transcript_extends[OF send_xp] .
   have u1_u2: "transcript_extends u2 u1"
@@ -2338,7 +1627,7 @@ qed
 
 lemma decommit_on_fri_layers_step_hash_extends:
   assumes step_in: "m \<in> set (p.decommit_on_fri_layers fs)"
-    and outcome: "Some (x, t) \<in> set_dist (execute (m idx) s)"
+    and outcome: "Some (x, t) \<in> set_pmf ((m idx) s)"
   shows "s \<le> t"
 proof -
   from step_in obtain l tree where
@@ -2359,16 +1648,16 @@ proof -
   let ?idx' = "idx mod ?len"
   let ?sidx = "(?idx' + (?len div 2)) mod ?len"
   from outcome[unfolded m_eq Let_def] obtain u1 u2 u3 u4 where
-    send_xp: "Some ((), u1) \<in> set_dist (execute (p.send (l ! ?idx')) s)"
+    send_xp: "Some ((), u1) \<in> set_pmf ((p.send (l ! ?idx')) s)"
     and path_xp:
       "Some ((), u2) \<in>
-        set_dist (execute (mfold2 p.send (get_authentication_path ?len ?idx' tree)) u1)"
-    and send_xn: "Some ((), u3) \<in> set_dist (execute (p.send (l ! ?sidx)) u2)"
+        set_pmf ((mfold2 p.send (get_authentication_path ?len ?idx' tree)) u1)"
+    and send_xn: "Some ((), u3) \<in> set_pmf ((p.send (l ! ?sidx)) u2)"
     and path_xn:
       "Some ((), u4) \<in>
-        set_dist (execute (mfold2 p.send (get_authentication_path ?len ?sidx tree)) u3)"
-    and ret: "Some (x, t) \<in> set_dist (execute (return ?idx') u4)"
-    by (auto elim!: p.set_dist_bindE)
+        set_pmf ((mfold2 p.send (get_authentication_path ?len ?sidx tree)) u3)"
+    and ret: "Some (x, t) \<in> set_pmf ((return ?idx') u4)"
+    by (auto elim!: set_pmf_bindE)
   have s_u1: "s \<le> u1"
     using send_hash_extends[OF send_xp] .
   have u1_u2: "u1 \<le> u2"
@@ -2385,7 +1674,7 @@ proof -
 
 lemma decommit_on_fri_layers_step_preserves_query_counter:
   assumes step_in: "m \<in> set (p.decommit_on_fri_layers fs)"
-    and outcome: "Some (x, t) \<in> set_dist (execute (m idx) s)"
+    and outcome: "Some (x, t) \<in> set_pmf ((m idx) s)"
   shows "PQueryCounter t = PQueryCounter s"
 proof -
   from step_in obtain l tree where
@@ -2405,16 +1694,16 @@ proof -
   let ?idx' = "idx mod ?len"
   let ?sidx = "(?idx' + (?len div 2)) mod ?len"
   from outcome[unfolded m_eq Let_def] obtain u1 u2 u3 u4 where
-    send_xp: "Some ((), u1) \<in> set_dist (execute (p.send (l ! ?idx')) s)"
+    send_xp: "Some ((), u1) \<in> set_pmf ((p.send (l ! ?idx')) s)"
     and path_xp:
       "Some ((), u2) \<in>
-        set_dist (execute (mfold2 p.send (get_authentication_path ?len ?idx' tree)) u1)"
-    and send_xn: "Some ((), u3) \<in> set_dist (execute (p.send (l ! ?sidx)) u2)"
+        set_pmf ((mfold2 p.send (get_authentication_path ?len ?idx' tree)) u1)"
+    and send_xn: "Some ((), u3) \<in> set_pmf ((p.send (l ! ?sidx)) u2)"
     and path_xn:
       "Some ((), u4) \<in>
-        set_dist (execute (mfold2 p.send (get_authentication_path ?len ?sidx tree)) u3)"
-    and ret: "Some (x, t) \<in> set_dist (execute (return ?idx') u4)"
-    by (auto elim!: p.set_dist_bindE)
+        set_pmf ((mfold2 p.send (get_authentication_path ?len ?sidx tree)) u3)"
+    and ret: "Some (x, t) \<in> set_pmf ((return ?idx') u4)"
+    by (auto elim!: set_pmf_bindE)
   have q_u1: "PQueryCounter u1 = PQueryCounter s"
     using p.send_outcome[OF send_xp] by simp
   have q_u2: "PQueryCounter u2 = PQueryCounter u1"
@@ -2431,26 +1720,24 @@ qed
 
 lemma prover_query_round_hash_extends:
   assumes outcome:
-    "Some (x, t) \<in> set_dist (execute (prover_query_round f_merkle f_ls f_ms ls ms) s)"
+    "Some (x, t) \<in> set_pmf ((prover_query_round f_merkle f_ls f_ms ls ms) s)"
   shows "s \<le> t"
 proof -
   from outcome obtain idx s1 qouts s2 f_fri_idx s3 fri_idx where
-    rand: "Some (idx, s1) \<in> set_dist (execute p.receive_query_index_challenge s)"
+    rand: "Some (idx, s1) \<in> set_pmf (p.receive_query_index_challenge s)"
     and query:
       "Some (qouts, s2) \<in>
-        set_dist (execute (mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
+        set_pmf ((mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
     and trace_fri:
       "Some (f_fri_idx, s3) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip f_ls f_ms)))) s2)"
     and fri:
       "Some (fri_idx, t) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip ls ms)))) s3)"
     unfolding prover_query_round_def
-    by (auto elim!: p.set_dist_bindE)
+    by (auto elim!: set_pmf_bindE)
   have s_s1: "s \<le> s1"
     using p.receive_query_index_challenge_extends[OF rand] .
   have s1_s2: "s1 \<le> s2"
@@ -2468,26 +1755,24 @@ proof -
 
 lemma prover_query_round_query_counter:
   assumes outcome:
-    "Some (x, t) \<in> set_dist (execute (prover_query_round f_merkle f_ls f_ms ls ms) s)"
+    "Some (x, t) \<in> set_pmf ((prover_query_round f_merkle f_ls f_ms ls ms) s)"
   shows "PQueryCounter t = Suc (PQueryCounter s)"
 proof -
   from outcome obtain idx s1 qouts s2 f_fri_idx s3 fri_idx where
-    rand: "Some (idx, s1) \<in> set_dist (execute p.receive_query_index_challenge s)"
+    rand: "Some (idx, s1) \<in> set_pmf (p.receive_query_index_challenge s)"
     and query:
       "Some (qouts, s2) \<in>
-        set_dist (execute (mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
+        set_pmf ((mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
     and trace_fri:
       "Some (f_fri_idx, s3) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip f_ls f_ms)))) s2)"
     and fri:
       "Some (fri_idx, t) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip ls ms)))) s3)"
     unfolding prover_query_round_def
-    by (auto elim!: p.set_dist_bindE)
+    by (auto elim!: set_pmf_bindE)
   have q_s1: "PQueryCounter s1 = Suc (PQueryCounter s)"
     using p.receive_query_index_challenge_counter_outcome[OF rand] by simp
   have q_s2: "PQueryCounter s2 = PQueryCounter s1"
@@ -2505,26 +1790,24 @@ qed
 
 lemma prover_query_round_transcript_extends:
   assumes outcome:
-    "Some (x, t) \<in> set_dist (execute (prover_query_round f_merkle f_ls f_ms ls ms) s)"
+    "Some (x, t) \<in> set_pmf ((prover_query_round f_merkle f_ls f_ms ls ms) s)"
   shows "transcript_extends t s"
 proof -
   from outcome obtain idx s1 qouts s2 f_fri_idx s3 fri_idx where
-    rand: "Some (idx, s1) \<in> set_dist (execute p.receive_query_index_challenge s)"
+    rand: "Some (idx, s1) \<in> set_pmf (p.receive_query_index_challenge s)"
     and query:
       "Some (qouts, s2) \<in>
-        set_dist (execute (mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
+        set_pmf ((mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
     and trace_fri:
       "Some (f_fri_idx, s3) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip f_ls f_ms)))) s2)"
     and fri:
       "Some (fri_idx, t) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip ls ms)))) s3)"
     unfolding prover_query_round_def
-    by (auto elim!: p.set_dist_bindE)
+    by (auto elim!: set_pmf_bindE)
   have s_s1: "transcript_extends s1 s"
     using receive_query_index_challenge_transcript_extends[OF rand] .
   have s1_s2: "transcript_extends s2 s1"
@@ -2542,42 +1825,36 @@ qed
 
 lemma prover_query_round_outcomeE:
   assumes outcome:
-    "Some (x, t) \<in> set_dist (execute (prover_query_round f_merkle f_ls f_ms ls ms) s)"
+    "Some (x, t) \<in> set_pmf ((prover_query_round f_merkle f_ls f_ms ls ms) s)"
   obtains idx s1 qouts s2 f_fri_idx s3 fri_idx
   where
-    "Some (idx, s1) \<in> set_dist (execute p.receive_query_index_challenge s)"
+    "Some (idx, s1) \<in> set_pmf (p.receive_query_index_challenge s)"
     "Some (qouts, s2) \<in>
-      set_dist (execute
-        (mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
+      set_pmf ((mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
     "Some (f_fri_idx, s3) \<in>
-      set_dist (execute
-        (mfold (p.index (to_nat idx))
+      set_pmf ((mfold (p.index (to_nat idx))
           (p.decommit_on_fri_layers (butlast (zip f_ls f_ms)))) s2)"
     "Some (fri_idx, t) \<in>
-      set_dist (execute
-        (mfold (p.index (to_nat idx))
+      set_pmf ((mfold (p.index (to_nat idx))
           (p.decommit_on_fri_layers (butlast (zip ls ms)))) s3)"
     "x = ()"
 proof -
   from outcome obtain idx s1 qouts s2 f_fri_idx s3 fri_idx s4 where
-    rand: "Some (idx, s1) \<in> set_dist (execute p.receive_query_index_challenge s)"
+    rand: "Some (idx, s1) \<in> set_pmf (p.receive_query_index_challenge s)"
     and query:
       "Some (qouts, s2) \<in>
-        set_dist (execute
-          (mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
+        set_pmf ((mmap (p.decommit_on_query (p.index (to_nat idx)) f_merkle)) s1)"
     and trace_fri:
       "Some (f_fri_idx, s3) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip f_ls f_ms)))) s2)"
     and fri:
       "Some (fri_idx, s4) \<in>
-        set_dist (execute
-          (mfold (p.index (to_nat idx))
+        set_pmf ((mfold (p.index (to_nat idx))
             (p.decommit_on_fri_layers (butlast (zip ls ms)))) s3)"
-    and ret: "Some (x, t) \<in> set_dist (execute (return ()) s4)"
+    and ret: "Some (x, t) \<in> set_pmf ((return ()) s4)"
     unfolding prover_query_round_def
-    by (auto elim!: p.set_dist_bindE)
+    by (auto elim!: set_pmf_bindE)
   have x_unit: "x = ()"
     using ret by simp
   have t_eq: "t = s4"
@@ -2587,35 +1864,9 @@ proof -
       (use fri t_eq in simp)
 qed
 
-lemma random_send_round_transcript:
-  assumes outcome:
-    "Some (a, t) \<in>
-      set_dist (execute
-        (do {
-          a \<leftarrow> p.receive_alpha_challenge;
-          p.send a;
-          return a
-        }) s)"
-  shows "PTranscript t = a # PTranscript s"
-proof -
-  from outcome obtain u v where
-    rand: "Some (a, u) \<in> set_dist (execute p.receive_alpha_challenge s)"
-    and send_a: "Some ((), v) \<in> set_dist (execute (p.send a) u)"
-    and ret: "Some (a, t) \<in> set_dist (execute (return a) v)"
-    by (auto elim!: p.set_dist_bindE)
-  have t_v: "t = v"
-    using ret by simp
-  have tr_u: "PTranscript u = PTranscript s"
-    using receive_alpha_challenge_preserves_transcript[OF rand] .
-  have "v = u\<lparr>PState := concat (PState u) a, PTranscript := a # PTranscript u\<rparr>"
-    using p.send_outcome[OF send_a] .
-  then show ?thesis
-    using t_v tr_u by simp
-qed
-
 lemma random_send_round_parts_outcome:
-  assumes rand: "Some (a, u) \<in> set_dist (execute p.receive_alpha_challenge s)"
-    and send_a: "Some ((), t) \<in> set_dist (execute (p.send a) u)"
+  assumes rand: "Some (a, u) \<in> set_pmf (p.receive_alpha_challenge s)"
+    and send_a: "Some ((), t) \<in> set_pmf ((p.send a) u)"
   shows
     "s \<le> t \<and>
      PState t = concat (PState s) a \<and>
@@ -2660,82 +1911,10 @@ proof -
     unfolding t_eq by simp
 qed
 
-lemma random_send_round_outcome:
-  assumes outcome:
-    "Some (a, t) \<in>
-      set_dist (execute
-        (do {
-          a \<leftarrow> p.receive_alpha_challenge;
-          p.send a;
-          return a
-        }) s)"
-  shows
-    "s \<le> t \<and>
-     PState t = concat (PState s) a \<and>
-     PTranscript t = a # PTranscript s \<and>
-     PTraceFriCounter t = PTraceFriCounter s \<and>
-     PCompositionFriCounter t = PCompositionFriCounter s \<and>
-     PAlphaCounter t = Suc (PAlphaCounter s) \<and>
-     PQueryCounter t = PQueryCounter s \<and>
-     fmlookup (HashMap t) (AlphaChallenge (PAlphaCounter s) (PState s)) = Some a"
-proof -
-  from outcome obtain u v where
-    rand: "Some (a, u) \<in> set_dist (execute p.receive_alpha_challenge s)"
-    and send_a: "Some ((), v) \<in> set_dist (execute (p.send a) u)"
-    and ret: "Some (a, t) \<in> set_dist (execute (return a) v)"
-    by (auto elim!: p.set_dist_bindE)
-  have t_v: "t = v"
-    using ret by simp
-  show ?thesis
-    using random_send_round_parts_outcome[OF rand send_a] unfolding t_v .
-qed
-
-lemma alpha_mmap_transcript:
-  assumes outcome:
-    "Some (as, t) \<in>
-      set_dist (execute
-        (mmap (replicate n
-          (do {
-            a \<leftarrow> p.receive_alpha_challenge;
-            p.send a;
-            return a
-          }))) s)"
-  shows "length as = n \<and> PTranscript t = rev as @ PTranscript s"
-  using outcome
-proof (induction n arbitrary: as s t)
-  case 0
-  then show ?case by simp
-next
-  case (Suc n)
-  let ?round =
-    "do {
-      a \<leftarrow> p.receive_alpha_challenge;
-      p.send a;
-      return a
-    }"
-  from Suc.prems obtain a u0 u as' where
-    rand: "Some (a, u0) \<in> set_dist (execute p.receive_alpha_challenge s)"
-    and send_a: "Some ((), u) \<in> set_dist (execute (p.send a) u0)"
-    and rest:
-      "Some (as', t) \<in>
-        set_dist (execute (mmap (replicate n ?round)) u)"
-    and as_eq: "as = a # as'"
-    by (auto elim!: p.set_dist_bindE)
-  have tr_u0: "PTranscript u0 = PTranscript s"
-    using receive_alpha_challenge_preserves_transcript[OF rand] .
-  have tr_u: "PTranscript u = a # PTranscript s"
-    using p.send_outcome[OF send_a] tr_u0 by simp
-  have ih: "length as' = n \<and> PTranscript t = rev as' @ PTranscript u"
-    using Suc.IH[OF rest] .
-  show ?case
-    using as_eq tr_u ih by simp
-qed
-
 lemma alpha_mmap_outcome:
   assumes outcome:
     "Some (as, t) \<in>
-      set_dist (execute
-        (mmap (replicate n
+      set_pmf ((mmap (replicate n
           (do {
             a \<leftarrow> p.receive_alpha_challenge;
             p.send a;
@@ -2768,13 +1947,13 @@ next
       return a
     }"
   from Suc.prems obtain a u0 u as' where
-    rand: "Some (a, u0) \<in> set_dist (execute p.receive_alpha_challenge s)"
-    and send_a: "Some ((), u) \<in> set_dist (execute (p.send a) u0)"
+    rand: "Some (a, u0) \<in> set_pmf (p.receive_alpha_challenge s)"
+    and send_a: "Some ((), u) \<in> set_pmf ((p.send a) u0)"
     and tail:
       "Some (as', t) \<in>
-        set_dist (execute (mmap (replicate n ?round)) u)"
+        set_pmf ((mmap (replicate n ?round)) u)"
     and as_eq: "as = a # as'"
-    by (auto elim!: p.set_dist_bindE)
+    by (auto elim!: set_pmf_bindE)
   have head_data:
     "s \<le> u \<and>
      PState u = concat (PState s) a \<and>
@@ -2846,8 +2025,7 @@ lemma honest_alpha_mmap_replay_no_failure:
         (AlphaChallenge (PAlphaCounter s + i)
           (foldl concat (PState s) (take i as))) = Some (as ! i)"
   shows
-    "None \<notin> dom (dist (execute
-      (mmap (replicate (length as)
+    "None \<notin> set_pmf (((mmap (replicate (length as)
         (do {
           a0 \<leftarrow> p.receive_alpha_challenge;
           let a0' = a0;
@@ -2875,7 +2053,7 @@ next
   have lookup_a: "fmlookup (HashMap s) (AlphaChallenge (PAlphaCounter s) (PState s)) = Some a"
     using spec[OF Cons.prems, of 0] by simp
   have head_nf:
-    "None \<notin> dom (dist (execute ?round
+    "None \<notin> set_pmf ((?round
       (s\<lparr>PTranscript := a # (as @ rest)\<rparr>)))"
     using honest_alpha_round_replay_no_failure[OF lookup_a, of "as @ rest"]
     by simp
@@ -2889,11 +2067,11 @@ next
     by simp
   show ?case
     unfolding full_eq start_eq
-  proof (rule no_failure_bindI[OF head_nf])
+  proof (rule no_failure_bindI, rule head_nf)
     fix y t
     assume head:
       "Some (y, t) \<in>
-        set_dist (execute ?round (s\<lparr>PTranscript := a # as @ rest\<rparr>))"
+        set_pmf (?round (s\<lparr>PTranscript := a # as @ rest\<rparr>))"
     have head_out:
       "y = a \<and>
        PState t = concat (PState s) a \<and>
@@ -2927,19 +2105,16 @@ next
         by simp
     qed
     have tail_nf_start:
-      "None \<notin> dom (dist (execute
-        (mmap (replicate (length as) ?round))
+      "None \<notin> set_pmf (((mmap (replicate (length as) ?round))
         (t\<lparr>PTranscript := as @ rest\<rparr>)))"
       using Cons.IH[OF tail_lookups, of rest] .
     have t_update: "t\<lparr>PTranscript := as @ rest\<rparr> = t"
       using head_out by simp
     have tail_nf:
-      "None \<notin> dom (dist (execute
-        (mmap (replicate (length as) ?round)) t))"
+      "None \<notin> set_pmf (((mmap (replicate (length as) ?round)) t))"
       using tail_nf_start unfolding t_update .
-    show "None \<notin> dom (dist (execute
-      (mmap (replicate (length as) ?round) \<bind> (\<lambda>xs. return (y # xs))) t))"
-      by (rule no_failure_bindI[OF tail_nf]) simp
+    show "None \<notin> set_pmf (((mmap (replicate (length as) ?round) \<bind> (\<lambda>xs. return (y # xs))) t))"
+      by (rule no_failure_bindI, rule tail_nf) simp
   qed
 qed
 
@@ -2950,8 +2125,7 @@ lemma honest_alpha_mmap_replay_outcome:
         (AlphaChallenge (PAlphaCounter s + i)
           (foldl concat (PState s) (take i as))) = Some (as ! i)"
     and outcome:
-      "Some (ys, t) \<in> set_dist (execute
-        (mmap (replicate (length as)
+      "Some (ys, t) \<in> set_pmf ((mmap (replicate (length as)
           (do {
             a0 \<leftarrow> p.receive_alpha_challenge;
             let a0' = a0;
@@ -2995,17 +2169,17 @@ next
   from Cons.prems(2) obtain a0 r_state y read_state u ys' where
     rand:
       "Some (a0, r_state) \<in>
-        set_dist (execute p.receive_alpha_challenge
+        set_pmf (p.receive_alpha_challenge
           (s\<lparr>PTranscript := a # (as @ rest)\<rparr>))"
     and read:
-      "Some (y, read_state) \<in> set_dist (execute p.read r_state)"
+      "Some (y, read_state) \<in> set_pmf (p.read r_state)"
     and assert_ok:
-      "Some ((), u) \<in> set_dist (execute (assert (a0 = y)) read_state)"
+      "Some ((), u) \<in> set_pmf ((assert (a0 = y)) read_state)"
     and tail:
       "Some (ys', t) \<in>
-        set_dist (execute (mmap (replicate (length as) ?round)) u)"
+        set_pmf ((mmap (replicate (length as) ?round)) u)"
     and ys_eq: "ys = y # ys'"
-    by (auto elim!: p.set_dist_bindE)
+    by (auto elim!: set_pmf_bindE)
   have lookup_a: "fmlookup (HashMap s) (AlphaChallenge (PAlphaCounter s) (PState s)) = Some a"
     using spec[OF Cons.prems(1), of 0] by simp
   have head_out:
@@ -3048,7 +2222,7 @@ next
     using head_out by simp
   have tail':
     "Some (ys', t) \<in>
-      set_dist (execute (mmap (replicate (length as) ?round))
+      set_pmf ((mmap (replicate (length as) ?round))
         (u\<lparr>PTranscript := as @ rest\<rparr>))"
     using tail unfolding u_update .
   have tail_out:
@@ -3067,40 +2241,9 @@ next
 	    using ys_eq head_out tail_out s_t by simp
 	qed
 
-lemma honest_alpha_replay_round_preserves_query_counter:
-  assumes outcome:
-    "Some (y, t) \<in> set_dist (execute
-      (do {
-        a0 \<leftarrow> p.receive_alpha_challenge;
-        let a0' = a0;
-        a1 \<leftarrow> p.read;
-        let a1' = a1;
-        assert (a0' = a1');
-        return a1'
-      }) s)"
-  shows "PQueryCounter t = PQueryCounter s"
-proof -
-  from outcome obtain a0 r_state read_state where
-    rand:
-      "Some (a0, r_state) \<in> set_dist (execute p.receive_alpha_challenge s)"
-    and read:
-      "Some (y, read_state) \<in> set_dist (execute p.read r_state)"
-    and assert_ok: "Some ((), t) \<in> set_dist (execute (assert (a0 = y)) read_state)"
-    by (auto simp: Let_def elim!: p.set_dist_bindE)
-  have q_rand: "PQueryCounter r_state = PQueryCounter s"
-    using p.receive_alpha_challenge_counter_outcome[OF rand] by simp
-  have q_read: "PQueryCounter read_state = PQueryCounter r_state"
-    using read_preserves_counters[OF read] by simp
-  have t_eq: "t = read_state"
-    using assert_outcomeD(2)[OF assert_ok] .
-  show ?thesis
-    using q_rand q_read unfolding t_eq by simp
-qed
-
 lemma honest_alpha_mmap_replay_preserves_query_counter:
   assumes outcome:
-    "Some (ys, t) \<in> set_dist (execute
-      (mmap (replicate n
+    "Some (ys, t) \<in> set_pmf ((mmap (replicate n
         (do {
           a0 \<leftarrow> p.receive_alpha_challenge;
           let a0' = a0;
@@ -3127,13 +2270,13 @@ next
     }"
   from Suc.prems obtain a0 r_state y read_state u ys' where
     rand:
-      "Some (a0, r_state) \<in> set_dist (execute p.receive_alpha_challenge s)"
+      "Some (a0, r_state) \<in> set_pmf (p.receive_alpha_challenge s)"
     and read:
-      "Some (y, read_state) \<in> set_dist (execute p.read r_state)"
+      "Some (y, read_state) \<in> set_pmf (p.read r_state)"
     and assert_ok:
-      "Some ((), u) \<in> set_dist (execute (assert (a0 = y)) read_state)"
-    and tail: "Some (ys', t) \<in> set_dist (execute (mmap (replicate n ?round)) u)"
-    by (auto elim!: p.set_dist_bindE)
+      "Some ((), u) \<in> set_pmf ((assert (a0 = y)) read_state)"
+    and tail: "Some (ys', t) \<in> set_pmf ((mmap (replicate n ?round)) u)"
+    by (auto elim!: set_pmf_bindE)
   have q_rand: "PQueryCounter r_state = PQueryCounter s"
     using p.receive_alpha_challenge_counter_outcome[OF rand] by simp
   have q_read: "PQueryCounter read_state = PQueryCounter r_state"
@@ -3147,377 +2290,6 @@ next
   show ?case
     using q_head q_tail by simp
 qed
-
-lemma prover_root_alpha_degree_transcript:
-  assumes create_f:
-    "Some (f_merkle, s1) \<in>
-      set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and cp'_def: "cp' = p.cp as p.f_powers"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-  shows
-    "length as = length spec \<and>
-     PTranscript s4 = of_nat (degree cp') # rev as @ [value f_merkle]"
-proof -
-  have tr_s1: "PTranscript s1 = []"
-    using create_preserves_transcript[OF create_f]
-    unfolding init_state_def by simp
-  have tr_s2: "PTranscript s2 = [value f_merkle]"
-    using p.send_outcome[OF send_f] tr_s1 by simp
-  have alpha_tr:
-    "length as = length spec \<and> PTranscript s3 = rev as @ PTranscript s2"
-    using alpha_mmap_transcript[OF alphas] .
-  have tr_s4: "PTranscript s4 = of_nat (degree cp') # PTranscript s3"
-    using p.send_outcome[OF send_degree] by simp
-  show ?thesis
-    using alpha_tr tr_s2 tr_s4 by simp
-qed
-
-lemma prover_later_phases_transcript_extends:
-  assumes create_cp:
-    "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-  shows "transcript_extends prover_state s4"
-proof -
-  have s4_s5: "transcript_extends s5 s4"
-    using create_transcript_extends[OF create_cp] .
-  have s5_s6: "transcript_extends s6 s5"
-    using fri_commit_transcript_extends[OF fri] .
-  have s6_final: "transcript_extends s_final s6"
-    using send_transcript_extends[OF final_send] .
-  have final_s7: "transcript_extends s7 s_final"
-    using receive_query_index_challenge_transcript_extends[OF random_idx] .
-  have s7_s8: "transcript_extends s8 s7"
-    by (rule mmap_transcript_extends[OF query_decommit])
-      (rule decommit_on_query_step_transcript_extends)
-  have s8_s9: "transcript_extends s9 s8"
-    by (rule mfold_transcript_extends[OF fri_decommit])
-      (rule decommit_on_fri_layers_step_transcript_extends)
-  have s9_prover: "transcript_extends prover_state s9"
-    using prover_state_eq by simp
-  show ?thesis
-    using s4_s5 s5_s6 s6_final final_s7 s7_s8 s8_s9 s9_prover
-    by (meson transcript_extends_trans)
-qed
-
-lemma prover_later_phases_hash_extends:
-  assumes send_degree:
-    "Some ((), s4) \<in> set_dist (execute (p.send (of_nat (degree cp'))) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create (p.cp_eval as)) s4)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute
-          (p.fri_commit nrounds [cp'] [p.eval_domain] [p.cp_eval as] [cp_merkle]) s5)"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-  shows "s3 \<le> prover_state"
-proof -
-  have s3_s4: "s3 \<le> s4"
-    using send_hash_extends[OF send_degree] .
-  have s4_s5: "s4 \<le> s5"
-    using create_hash_extends[OF create_cp] .
-  have s5_s6: "s5 \<le> s6"
-    using honest_fri_commit_extends[OF fri] .
-  have s6_final: "s6 \<le> s_final"
-    using send_hash_extends[OF final_send] .
-  have final_s7: "s_final \<le> s7"
-    using p.receive_query_index_challenge_extends[OF random_idx] .
-  have s7_s8: "s7 \<le> s8"
-    by (rule mmap_hash_extends[OF query_decommit])
-      (rule decommit_on_query_step_hash_extends)
-  have s8_s9: "s8 \<le> s9"
-    by (rule mfold_hash_extends[OF fri_decommit])
-      (rule decommit_on_fri_layers_step_hash_extends)
-  have s9_prover: "s9 \<le> prover_state"
-    using prover_state_eq p.hash_ext_refl by simp
-  show ?thesis
-    using s3_s4 s4_s5 s5_s6 s6_final final_s7 s7_s8 s8_s9 s9_prover
-    by (meson p.hash_ext_trans)
-qed
-
-lemma prover_after_fri_transcript_extends:
-  assumes final_send:
-    "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-  shows "transcript_extends prover_state s6"
-proof -
-  have s6_final: "transcript_extends s_final s6"
-    using send_transcript_extends[OF final_send] .
-  have final_s7: "transcript_extends s7 s_final"
-    using receive_query_index_challenge_transcript_extends[OF random_idx] .
-  have s7_s8: "transcript_extends s8 s7"
-    by (rule mmap_transcript_extends[OF query_decommit])
-      (rule decommit_on_query_step_transcript_extends)
-  have s8_s9: "transcript_extends s9 s8"
-    by (rule mfold_transcript_extends[OF fri_decommit])
-      (rule decommit_on_fri_layers_step_transcript_extends)
-  have s9_prover: "transcript_extends prover_state s9"
-    using prover_state_eq by simp
-  show ?thesis
-    using s6_final final_s7 s7_s8 s8_s9 s9_prover by (meson transcript_extends_trans)
-qed
-
-lemma prover_after_fri_hash_extends:
-  assumes final_send:
-    "Some ((), s_final) \<in> set_dist (execute (p.send (hd (last ls))) s6)"
-    and random_idx:
-      "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-  shows "s6 \<le> prover_state"
-proof -
-  have s6_final: "s6 \<le> s_final"
-    using send_hash_extends[OF final_send] .
-  have final_s7: "s_final \<le> s7"
-    using p.receive_query_index_challenge_extends[OF random_idx] .
-  have s7_s8: "s7 \<le> s8"
-    by (rule mmap_hash_extends[OF query_decommit])
-      (rule decommit_on_query_step_hash_extends)
-  have s8_s9: "s8 \<le> s9"
-    by (rule mfold_hash_extends[OF fri_decommit])
-      (rule decommit_on_fri_layers_step_hash_extends)
-  have s9_prover: "s9 \<le> prover_state"
-    using prover_state_eq p.hash_ext_refl by simp
-  show ?thesis
-    using s6_final final_s7 s7_s8 s8_s9 s9_prover by (meson p.hash_ext_trans)
-qed
-
-lemma prover_after_final_hash_extends:
-  assumes random_idx:
-    "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-  shows "s_final \<le> prover_state"
-proof -
-  have final_s7: "s_final \<le> s7"
-    using p.receive_query_index_challenge_extends[OF random_idx] .
-  have s7_s8: "s7 \<le> s8"
-    by (rule mmap_hash_extends[OF query_decommit])
-      (rule decommit_on_query_step_hash_extends)
-  have s8_s9: "s8 \<le> s9"
-    by (rule mfold_hash_extends[OF fri_decommit])
-      (rule decommit_on_fri_layers_step_hash_extends)
-  have s9_prover: "s9 \<le> prover_state"
-    using prover_state_eq p.hash_ext_refl by simp
-  show ?thesis
-    using final_s7 s7_s8 s8_s9 s9_prover by (meson p.hash_ext_trans)
-qed
-
-lemma prover_query_random_lookup_in_replay_state:
-  assumes random_idx:
-    "Some (idx, s7) \<in> set_dist (execute p.receive_query_index_challenge s_final)"
-    and query_decommit:
-      "Some (qouts, s8) \<in>
-        set_dist (execute (mmap (p.decommit_on_query idx' f_merkle)) s7)"
-    and fri_decommit:
-      "Some (fri_idx, s9) \<in>
-        set_dist (execute
-          (mfold idx' (p.decommit_on_fri_layers (butlast (zip ls ms)))) s8)"
-    and prover_state_eq: "prover_state = s9"
-    and replay: "replay_state = verifier_replay_state prover_state"
-  shows "fmlookup (HashMap replay_state) (QueryIndexChallenge (PQueryCounter s_final) (PState s_final)) = Some idx"
-proof -
-  have lookup_s7: "fmlookup (HashMap s7) (QueryIndexChallenge (PQueryCounter s_final) (PState s_final)) = Some idx"
-    using p.receive_query_index_challenge_outcome[OF random_idx] by simp
-  have s7_prover: "s7 \<le> prover_state"
-  proof -
-    have s7_s8: "s7 \<le> s8"
-      by (rule mmap_hash_extends[OF query_decommit])
-        (rule decommit_on_query_step_hash_extends)
-    have s8_s9: "s8 \<le> s9"
-      by (rule mfold_hash_extends[OF fri_decommit])
-        (rule decommit_on_fri_layers_step_hash_extends)
-    have s9_prover: "s9 \<le> prover_state"
-      using prover_state_eq p.hash_ext_refl by simp
-    show ?thesis
-      using s7_s8 s8_s9 s9_prover by (meson p.hash_ext_trans)
-  qed
-  have lookup_prover:
-    "fmlookup (HashMap prover_state) (QueryIndexChallenge (PQueryCounter s_final) (PState s_final)) = Some idx"
-    using p.hash_extension_lookup[OF lookup_s7 s7_prover] .
-	  show ?thesis
-	    using lookup_prover replay
-	    unfolding verifier_replay_state_def by simp
-	qed
-
-lemma prover_final_query_counter_in_replay_state:
-  assumes create_f:
-    "Some (f_merkle, s1) \<in>
-      set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and send_degree:
-      "Some ((), s4) \<in> set_dist (execute (p.send degree_msg) s3)"
-    and create_cp:
-      "Some (cp_merkle, s5) \<in> set_dist (execute (p.create cp_eval) s4)"
-    and fri:
-      "Some ((ps, ds, ls, ms), s6) \<in>
-        set_dist (execute (p.fri_commit n ps0 ds0 ls0 ms0) s5)"
-    and final_send:
-      "Some ((), s_final) \<in> set_dist (execute (p.send final_msg) s6)"
-    and replay: "replay_state = verifier_replay_state prover_state"
-  shows "PQueryCounter s_final = PQueryCounter replay_state"
-proof -
-  have q_s1_zero: "PQueryCounter s1 = 0"
-    using p.create_preserves_channel(6)[OF create_f]
-    unfolding init_state_def by simp
-  have q_s2_zero: "PQueryCounter s2 = 0"
-    using p.send_outcome[OF send_f] q_s1_zero by simp
-  have q_s3_zero: "PQueryCounter s3 = 0"
-    using alpha_mmap_outcome[OF alphas] q_s2_zero by simp
-  have q_s4_zero: "PQueryCounter s4 = 0"
-    using p.send_outcome[OF send_degree] q_s3_zero by simp
-  have q_s5_zero: "PQueryCounter s5 = 0"
-    using p.create_preserves_channel(6)[OF create_cp] q_s4_zero by simp
-  have q_s6_zero: "PQueryCounter s6 = 0"
-    using fri_commit_preserves_query_counter[OF fri] q_s5_zero by simp
-  have q_final_zero: "PQueryCounter s_final = 0"
-    using p.send_outcome[OF final_send] q_s6_zero by simp
-  have q_replay_zero: "PQueryCounter replay_state = 0"
-    using replay unfolding verifier_replay_state_def by simp
-  show ?thesis
-    using q_final_zero q_replay_zero by simp
-qed
-
-lemma prover_alpha_lookups_in_replay_state:
-  assumes create_f:
-    "Some (f_merkle, s1) \<in>
-      set_dist (execute (p.create p.f_eval) init_state)"
-    and send_f:
-      "Some ((), s2) \<in> set_dist (execute (p.send (value f_merkle)) s1)"
-    and alphas:
-      "Some (as, s3) \<in>
-        set_dist (execute
-          (mmap (replicate (length spec)
-            (do {
-              a \<leftarrow> p.receive_alpha_challenge;
-              p.send a;
-              return a
-            }))) s2)"
-    and later_hash: "s3 \<le> prover_state"
-    and replay: "replay_state = verifier_replay_state prover_state"
-  shows
-    "\<forall>i < length as.
-      fmlookup (HashMap replay_state)
-        (AlphaChallenge (PAlphaCounter replay_state + i)
-          (foldl concat (concat (PState replay_state) (value f_merkle)) (take i as))) =
-        Some (as ! i)"
-proof -
-  have st_s1: "PState s1 = 0"
-    using create_preserves_state[OF create_f]
-    unfolding init_state_def by simp
-  have send_res:
-    "s2 = s1\<lparr>
-      PState := concat (PState s1) (value f_merkle),
-      PTranscript := value f_merkle # PTranscript s1\<rparr>"
-    using p.send_outcome[OF send_f] .
-  have st_s2: "PState s2 = concat 0 (value f_merkle)"
-    using st_s1 send_res by simp
-  have alpha_s1_zero: "PAlphaCounter s1 = 0"
-    using p.create_preserves_channel(5)[OF create_f]
-    unfolding init_state_def by simp
-  have alpha_s2_zero: "PAlphaCounter s2 = 0"
-    using p.send_outcome[OF send_f] alpha_s1_zero by simp
-  have alpha_data:
-    "length as = length spec \<and>
-     s2 \<le> s3 \<and>
-     PState s3 = foldl concat (PState s2) as \<and>
-     PTranscript s3 = rev as @ PTranscript s2 \<and>
-     (\<forall>i < length as.
-        fmlookup (HashMap s3)
-          (AlphaChallenge (PAlphaCounter s2 + i)
-            (foldl concat (PState s2) (take i as))) = Some (as ! i))"
-    using alpha_mmap_outcome[OF alphas] by simp
-  show ?thesis
-  proof (intro allI impI)
-    fix i
-	    assume i_bound: "i < length as"
-	    have lookup_s3:
-	      "fmlookup (HashMap s3)
-	        (AlphaChallenge (PAlphaCounter s2 + i)
-	          (foldl concat (PState s2) (take i as))) = Some (as ! i)"
-	      using alpha_data i_bound by simp
-	    have lookup_final:
-	      "fmlookup (HashMap prover_state)
-	        (AlphaChallenge (PAlphaCounter s2 + i)
-	          (foldl concat (PState s2) (take i as))) =
-	        Some (as ! i)"
-	      using p.hash_extension_lookup[OF lookup_s3 later_hash] .
-	    show "fmlookup (HashMap replay_state)
-	      (AlphaChallenge (PAlphaCounter replay_state + i)
-	        (foldl concat (concat (PState replay_state) (value f_merkle)) (take i as))) =
-	      Some (as ! i)"
-	      using lookup_final st_s2 replay alpha_s2_zero
-	      unfolding verifier_replay_state_def by simp
-	  qed
-	qed
 
 end
 

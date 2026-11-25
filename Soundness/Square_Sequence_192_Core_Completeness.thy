@@ -1,10 +1,12 @@
-(*  Title: Stark/Square_Sequence_192_Core_Completeness.thy
-    License: BSD-3-Clause
+(*  Title:      Square_Sequence_192_Core_Completeness.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
 *)
 
 theory Square_Sequence_192_Core_Completeness
   imports Square_Sequence_Interpolation Soundness_Square_Sequence_192
-    Stark_Completeness.Completeness
+    Stark_Completeness.Completeness_Verifier
 begin
 
 section \<open>Concrete square semantics and honest core completeness\<close>
@@ -63,10 +65,12 @@ next
     using p.square_honest_interpolant_constraints[OF refl]
     by (simp add: endpoint)
   show "s.exists_valid_trace"
-  proof (rule s.exists_valid_traceI[OF p.honest_interpolant_degree])
-    fix c roots d
-    assume "(c,roots,d)\<in>set (square_workload_spec 1024 a z)"
-    then show "s.trace_satisfies_constraint p.f c roots"
+  unfolding s.exists_valid_trace_def
+  proof (intro exI[of _ p.f] conjI)
+    show "degree p.f < 1024" by (rule p.honest_interpolant_degree)
+  next
+    show "\<forall>(c,roots,d)\<in>set (square_workload_spec 1024 a z).
+      s.trace_satisfies_constraint p.f c roots"
       using constraints
       unfolding s.trace_satisfies_constraint_def s.trace_powers_of_def by auto
   qed
@@ -85,18 +89,22 @@ lemma square_192_core_failure_zero:
   shows "wp_event honest.exec Option.is_none honest.init_state = 0"
   by (rule honest.completeness_wp_reduction[OF square_192_honest_trace_valid[OF endpoint]])
 
-text \<open>Use the explicit non-failure event, not @{const success_prob}, whose current
-  constant-one integrand also counts failed outcomes.\<close>
+text \<open>Acceptance observes the explicit non-failure event in the native option PMF.\<close>
 
 lemma square_192_core_acceptance_one:
   assumes endpoint: "z=a^(2^1023)"
   shows "wp_event honest.exec (\<lambda>out. \<not>Option.is_none out) honest.init_state = 1"
 proof -
-  have nf: "None \<notin> dom (dist (execute honest.exec honest.init_state))"
+  have nf: "None \<notin> set_pmf (honest.exec honest.init_state)"
     using honest.honest_trace_valid_implies_no_failure[OF square_192_honest_trace_valid[OF endpoint]]
-    unfolding honest.no_failure_def .
-  show ?thesis unfolding wp_event_def wp_def
-    by (rule dist_expect_eq_1) (use nf in \<open>metis Option.is_none_def\<close>)
+    .
+  have event: "\<not>Option.is_none out"
+    if "out \<in> set_pmf (honest.exec honest.init_state)" for out
+    using that nf by (cases out) auto
+  show ?thesis unfolding wp_event_def
+    apply (subst measure_pmf.prob_eq_1)
+    using event
+    by (auto simp: AE_measure_pmf_iff)
 qed
 end
 

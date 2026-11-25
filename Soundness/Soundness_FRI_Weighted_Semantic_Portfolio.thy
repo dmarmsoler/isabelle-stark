@@ -1,16 +1,13 @@
-(* Title: Stark/Soundness_FRI_Weighted_Semantic_Portfolio.thy
-   License: BSD-3-Clause *)
+(*  Title:      Soundness_FRI_Weighted_Semantic_Portfolio.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory Soundness_FRI_Weighted_Semantic_Portfolio
   imports
-    "Soundness_FRI_Weighted_Long_Paths"
+  "Stark.Soundness_FRI_Weighted_Program_Logging" "Stark.Soundness_FRI_Weighted_Execution_Replay" "Stark.Soundness_FRI_Weighted_Long_Paths"
 begin
-
-section \<open>Semantic Portfolio for weighted MCA soundness\<close>
-
-text \<open>Sum arbitrary-length scores over adaptively born semantic families, stop them on charged bad histories, and recover an unmarked final-map path event.\<close>
-
-subsection \<open>Long Path Adaptive Portfolio\<close>
 
 context soundness
 begin
@@ -35,8 +32,8 @@ lemma lpp_total_singleton [simp]:
 
 lemma lpp_birth_mass:
   "as_birth rT rC j e=Some (AP_Family S rt ffs cfs v k) \<Longrightarrow> lpw_mass S\<le>ro_mca_weighted_semantic_base rT rC"
-  using as_birth_valid
-  by (metis ap_valid.simps lpl_mass_eq)
+  using as_birth_valid[of rT rC j e "AP_Family S rt ffs cfs v k"]
+  by (auto simp: ap_valid.simps lpl_mass_eq intro: ennreal_leI)
 
 lemma lpp_birth_roots_in_history:
   assumes hist: "fc_history M0 hist U" and member: "e\<in>set hist"
@@ -82,39 +79,10 @@ lemma lpp_total_probe:
     if \<not>fc_bad_record {} en \<and> \<not>hash_map_output_collision (channel_for_hash_map (HashMap t))
     then lpp_total rT rC n j hist (HashMap t) else 0) s
     \<le>lpp_total rT rC n j hist (HashMap s)"
-proof -
-  have bound: "wp (pair_probe key) (\<lambda>out. case out of None \<Rightarrow> 0 | Some(en,t) \<Rightarrow>
-      if \<not>fc_bad_record {} en \<and> \<not>hash_map_output_collision (channel_for_hash_map (HashMap t))
-      then lpp_total rT rC n j xs (HashMap t) else 0) s
-      \<le>lpp_total rT rC n j xs (HashMap s)"
-    if sub: "set xs\<subseteq>set hist" for xs
-    using sub
-  proof (induction xs)
-    case Nil
-    show ?case by (rule wp_le_const_on_support)
-      (auto split: option.splits prod.splits)
-  next
-    case (Cons e es)
-    let ?P = "\<lambda>xs out. case out of None \<Rightarrow> 0 | Some(en,t) \<Rightarrow>
-      if \<not>fc_bad_record {} en \<and> \<not>hash_map_output_collision (channel_for_hash_map (HashMap t))
-      then lpp_total rT rC n j xs (HashMap t) else 0"
-    have eq: "?P (e#es)=(\<lambda>out. ?P [e] out+?P es out)"
-      by (rule ext) (auto simp: lpp_total_def split: option.splits prod.splits)
-    have "wp (pair_probe key) (?P (e#es)) s =
-      wp (pair_probe key) (?P [e]) s+wp (pair_probe key) (?P es) s"
-      unfolding eq by (rule causal_wp_add)
-    also have "...\<le>lpp_total rT rC n j [e] (HashMap s)+lpp_total rT rC n j es (HashMap s)"
-      unfolding lpp_total_singleton
-      by (rule add_mono)
-        (use lpp_record_probe[OF hist, of e key rT rC n j] Cons.prems Cons.IH in auto)
-    finally show ?case by (simp add: lpp_total_def)
-  qed
-  show ?thesis by (rule bound) simp
-qed
+  unfolding lpp_total_def
+  by (rule wp_guarded_sum_list_le) (rule lpp_record_probe[OF hist], assumption)
 
 end
-
-subsection \<open>Long Path Adaptive Logging\<close>
 
 context soundness
 begin
@@ -123,133 +91,42 @@ definition lpp_live_total where
   "lpp_live_total rT rC n j M0 hist M =
     (if lpl_alive M0 hist M then lpp_total rT rC n j hist M else 0)"
 
+lemma lpp_record_birth:
+  assumes good: "\<not>fc_bad_record {} (M,key,raw)"
+  shows "lpp_record_score rT rC n j (M,key,raw) (fmupd key raw M)
+    \<le>(ro_mca_weighted_semantic_base rT rC)^n"
+proof (cases "as_birth rT rC j (M,key,raw)")
+  case None
+  then show ?thesis by (simp add: lpp_record_score_def)
+next
+  case (Some f)
+  have cap: "lpl_family_score rT rC n f (fmupd key raw M)\<le>(ro_mca_weighted_semantic_base rT rC)^n"
+    by (rule lpl_canonical_birth_score[OF Some good])
+  show ?thesis using cap by (simp add: lpp_record_score_def Some)
+qed
+
 lemma lpp_live_probe:
   "wp (pair_probe key) (\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow>
       lpp_live_total rT rC n j M0 (hist@[e]) (HashMap t)) s
     \<le> lpp_live_total rT rC n j M0 hist (HashMap s)+(ro_mca_weighted_semantic_base rT rC)^n"
-proof -
-  let ?V = "lpp_live_total rT rC n j M0"
-  let ?p = "(ro_mca_weighted_semantic_base rT rC)^n"
-  let ?old = "\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow>
-    if \<not>fc_bad_record {} e \<and> \<not>hash_map_output_collision (channel_for_hash_map (HashMap t))
-    then lpp_total rT rC n j hist (HashMap t) else 0"
-  show ?thesis
-  proof (cases "lpl_alive M0 hist (HashMap s)")
-    case True
-    have hist: "fc_history M0 hist (HashMap s)" using True by (simp add: lpl_alive_def)
-    have point: "(case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow> ?V (hist@[e]) (HashMap t))
-        \<le>?old out+?p"
-      if mem: "out\<in>set_dist (execute (pair_probe key) s)" for out
-    proof (cases out)
-      case None
-      then show ?thesis by simp
-    next
-      case (Some et)
-      obtain e t where et: "et=(e,t)" by (cases et) simp
-      obtain raw where e: "e=(HashMap s,key,raw)"
-        and maps: "HashMap t=fmupd key raw (HashMap s)"
-        using mem Some et by (auto elim: lpd_probe_state)
-      show ?thesis
-      proof (cases "lpl_alive M0 (hist@[e]) (HashMap t)")
-        case False
-        then show ?thesis by (simp add: Some et lpp_live_total_def)
-      next
-        case alive: True
-        have good: "\<not>fc_bad_record {} e"
-          and clean: "\<not>hash_map_output_collision (channel_for_hash_map (HashMap t))"
-          using alive by (auto simp: lpl_alive_def fc_no_bad_def)
-        have birthcap: "lpp_record_score rT rC n j e (HashMap t)\<le>?p"
-        proof (cases "as_birth rT rC j e")
-          case None
-          then show ?thesis by (simp add: lpp_record_score_def)
-        next
-          case (Some f)
-          have cap: "lpl_family_score rT rC n f (fmupd key raw (HashMap s))\<le>?p"
-            by (rule lpl_canonical_birth_score[OF Some[unfolded e] good[unfolded e]])
-          show ?thesis using cap by (simp add: lpp_record_score_def Some maps)
-        qed
-        show ?thesis using birthcap
-          by (simp add: Some et lpp_live_total_def alive good clean)
-      qed
-    qed
-    have "wp (pair_probe key) (\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow>
-        ?V (hist@[e]) (HashMap t)) s \<le>wp (pair_probe key) (\<lambda>out. ?old out+?p) s"
-      by (rule wp_mono_on_support) (rule point)
-    also have "...=wp (pair_probe key) ?old s+?p"
-      by (simp only: causal_wp_add causal_wp_const)
-    also have "...\<le>lpp_total rT rC n j hist (HashMap s)+?p"
-      by (rule add_right_mono[OF lpp_total_probe[OF hist]])
-    finally show ?thesis by (simp add: lpp_live_total_def True)
-  next
-    case False
-    have "wp (pair_probe key) (\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow>
-        ?V (hist@[e]) (HashMap t)) s\<le>0"
-    proof (rule wp_le_const_on_support)
-      fix out assume mem: "out\<in>set_dist (execute (pair_probe key) s)"
-      show "(case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow> ?V (hist@[e]) (HashMap t))\<le>0"
-      proof (cases out)
-        case None then show ?thesis by simp
-      next
-        case (Some et)
-        obtain e t where et: "et=(e,t)" by (cases et) simp
-        obtain raw where e: "e=(HashMap s,key,raw)"
-          and maps: "HashMap t=fmupd key raw (HashMap s)"
-          using mem Some et by (auto elim: lpd_probe_state)
-        have dead: "\<not>lpl_alive M0 (hist@[e]) (HashMap t)"
-          using False lpl_alive_previous[of M0 hist "HashMap s" key raw]
-          by (auto simp: e maps)
-        show ?thesis by (simp add: Some et lpp_live_total_def dead)
-      qed
-    qed
-    then show ?thesis by (rule order_trans) simp
-  qed
-qed
+  unfolding lpp_live_total_def
+  by (rule lpl_live_score_probe[where score="lpp_record_score rT rC n j"])
+    (simp, rule lpp_total_probe, assumption, rule lpp_record_birth, assumption)
 
 lemma lpp_potential:
   "lp_potential (\<lambda>fuel hist M. lpp_live_total rT rC n j M0 hist M+
-    nnreal fuel*(ro_mca_weighted_semantic_base rT rC)^n)"
-proof -
-  let ?V = "lpp_live_total rT rC n j M0"
-  let ?p = "(ro_mca_weighted_semantic_base rT rC)^n"
-  have mono: "\<And>a b hist M. a\<le>b \<Longrightarrow> ?V hist M+nnreal a*?p\<le>?V hist M+nnreal b*?p"
-    by (intro add_left_mono mult_right_mono) auto
-  have one: "wp (pair_probe key) (\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow>
-      ?V (hist@[e]) (HashMap t)+nnreal fuel*?p) s
-      \<le>?V hist (HashMap s)+nnreal (Suc fuel)*?p"
-    for key hist s fuel
-  proof -
-    let ?W = "\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow> ?V (hist@[e]) (HashMap t)"
-    have "wp (pair_probe key) (\<lambda>out. case out of None \<Rightarrow> 0 | Some(e,t) \<Rightarrow>
-        ?V (hist@[e]) (HashMap t)+nnreal fuel*?p) s
-        \<le>wp (pair_probe key) (\<lambda>out. ?W out+nnreal fuel*?p) s"
-      by (rule wp_mono_on_support) (auto split: option.splits prod.splits)
-    also have "...=wp (pair_probe key) ?W s+nnreal fuel*?p"
-      by (simp only: causal_wp_add causal_wp_const)
-    also have "...\<le>(?V hist (HashMap s)+?p)+nnreal fuel*?p"
-      by (rule add_right_mono[OF lpp_live_probe])
-    also have "...=?V hist (HashMap s)+nnreal (Suc fuel)*?p"
-      by (simp add: algebra_simps)
-    finally show ?thesis .
-  qed
-  show ?thesis unfolding lp_potential_def using mono one by blast
-qed
+    Nat.of_nat fuel * ennreal ((ro_mca_weighted_semantic_base rT rC)^n))"
+  by (rule lp_additive_potential) (rule lpp_live_probe)
 
 lemma lpp_logged_total:
   assumes logged: "lp_rule q m L"
   shows "wp L (\<lambda>out. case out of None \<Rightarrow> 0 | Some((x,es),t) \<Rightarrow>
     lpp_live_total rT rC n j (HashMap s) es (HashMap t)) s
-    \<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n"
-proof -
-  have pot: "lp_potential (\<lambda>fuel hist M. lpp_live_total rT rC n j (HashMap s) hist M+
-      nnreal fuel*(ro_mca_weighted_semantic_base rT rC)^n)" by (rule lpp_potential)
-  note bound=lp_ruleD[OF logged pot, where n=0 and hist="[]" and s=s]
-  show ?thesis using bound
-    by (simp add: lpp_live_total_def cong: if_cong option.case_cong prod.case_cong)
-qed
+    \<le>Nat.of_nat q * ennreal ((ro_mca_weighted_semantic_base rT rC)^n)"
+  by (rule lp_rule_score_bound[OF logged lpp_potential])
+    (simp add: lpp_live_total_def)
 
 end
-
-subsection \<open>Long Path Adaptive Event\<close>
 
 context soundness
 begin
@@ -267,12 +144,10 @@ lemma lpp_member_score:
     and acc: "lpp_family_accept n f M"
   shows "1\<le>lpp_total rT rC n j hist M"
 proof -
-  have one: "lpp_record_score rT rC n j e M=1"
-    using lpp_family_accept_score[OF acc] by (simp add: lpp_record_score_def birth)
-  obtain pre post where hist: "hist=pre@e#post" using split_list[OF member] by blast
-  have "(1::prob)\<le>1+lpp_total rT rC n j post M" by simp
-  also have "...\<le>lpp_total rT rC n j pre M+(1+lpp_total rT rC n j post M)" by simp
-  finally show ?thesis by (simp add: hist lpp_total_def one)
+  have "lpp_record_score rT rC n j e M\<le>lpp_total rT rC n j hist M"
+    unfolding lpp_total_def by (rule member_le_sum_list) (use member in auto)
+  then show ?thesis using lpp_family_accept_score[OF acc]
+    by (simp add: lpp_record_score_def birth)
 qed
 
 definition lpp_selected_event where
@@ -281,77 +156,7 @@ definition lpp_selected_event where
       \<not>hash_map_output_collision (channel_for_hash_map (HashMap t)) \<and>
       (\<exists>e\<in>set hist. \<exists>f. as_birth rT rC j e=Some f \<and> lpp_family_accept n f (HashMap t)))"
 
-lemma lpp_selected_bound:
-  assumes logged: "lp_rule q m L" and cap: "card(fmdom' (HashMap s))\<le>hcap"
-  shows "wp_event L (lpp_selected_event rT rC n j) s\<le>
-    nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+fc_charge ({}::'f set) q hcap"
-proof -
-  let ?V = "\<lambda>out. case out of None \<Rightarrow> 0 | Some((x,es),t) \<Rightarrow>
-    lpp_live_total rT rC n j (HashMap s) es (HashMap t)"
-  let ?B = "\<lambda>out. case out of None \<Rightarrow> 0 | Some((x,es),t) \<Rightarrow> fc_bad_count ({}::'f set) es"
-  have point: "(if lpp_selected_event rT rC n j out then 1 else 0)\<le>?V out+?B out"
-    if mem: "out\<in>set_dist (execute L s)" for out
-  proof (cases "lpp_selected_event rT rC n j out")
-    case False then show ?thesis by simp
-  next
-    case True
-    obtain x es t e f where out: "out=Some((x,es),t)"
-      and clean: "\<not>hash_map_output_collision (channel_for_hash_map (HashMap t))"
-      and member: "e\<in>set es" and birth: "as_birth rT rC j e=Some f"
-      and acc: "lpp_family_accept n f (HashMap t)"
-      using True unfolding lpp_selected_event_def by (auto split: option.splits prod.splits)
-    have hist: "fc_history (HashMap s) es (HashMap t)"
-      using logged mem unfolding lp_rule_def lg_trace_def by (auto simp: out)
-    have bound: "1\<le>?V out+?B out"
-    proof (cases "fc_no_bad {} es")
-      case True
-      have alive: "lpl_alive (HashMap s) es (HashMap t)"
-        by (simp add: lpl_alive_def hist True clean)
-      have score: "1\<le>lpp_total rT rC n j es (HashMap t)"
-        by (rule lpp_member_score[OF member birth acc])
-      have "1\<le>lpp_total rT rC n j es (HashMap t)+fc_bad_count ({}::'f set) es"
-        by (rule order_trans[OF score]) simp
-      then show ?thesis by (simp add: out lpp_live_total_def alive)
-    next
-      case False
-      have bad: "1\<le>fc_bad_count ({}::'f set) es" by (rule fc_bad_count_detects[OF False])
-      have dead: "\<not>lpl_alive (HashMap s) es (HashMap t)" using False by (simp add: lpl_alive_def)
-      show ?thesis using bad by (simp add: out lpp_live_total_def dead)
-    qed
-    show ?thesis using bound True by simp
-  qed
-  have "wp_event L (lpp_selected_event rT rC n j) s\<le>wp L (\<lambda>out. ?V out+?B out) s"
-    unfolding wp_event_def by (rule wp_mono_on_support) (rule point)
-  also have "...=wp L ?V s+wp L ?B s" by (rule causal_wp_add)
-  also have "...\<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+fc_charge ({}::'f set) q hcap"
-    by (rule add_mono[OF lpp_logged_total[OF logged] ll_logged_bad_count[OF logged cap]])
-  finally show ?thesis .
-qed
-
-lemma lpp_original_event_bound:
-  assumes logged: "lp_rule q m L"
-    and cap: "card(fmdom' (HashMap s))\<le>hcap"
-    and none: "\<not>E None"
-    and coverage: "\<And>x es t. Some((x,es),t)\<in>set_dist (execute L s) \<Longrightarrow>
-      E(Some(x,t)) \<Longrightarrow> lpp_selected_event rT rC n j (Some((x,es),t))"
-  shows "wp_event m E s\<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+fc_charge ({}::'f set) q hcap"
-proof -
-  have trace: "lg_trace q m L" using logged by (simp add: lp_rule_def)
-  let ?I = "\<lambda>out. case out of None \<Rightarrow> 0 | Some((x,es),t) \<Rightarrow> if E(Some(x,t)) then 1 else 0"
-  have erase: "wp_event m E s=wp L ?I s"
-    unfolding wp_event_def using lg_wp_erase[OF trace, where P="\<lambda>out. if E out then 1 else 0" and s=s]
-    by (simp only: none if_False)
-  have "wp L ?I s\<le>wp_event L (lpp_selected_event rT rC n j) s"
-    unfolding wp_event_def
-    by (rule wp_mono_on_support) (use coverage in \<open>auto split: option.splits prod.splits\<close>)
-  also have "...\<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+fc_charge ({}::'f set) q hcap"
-    by (rule lpp_selected_bound[OF logged cap])
-  finally show ?thesis by (simp only: erase)
-qed
-
 end
-
-subsection \<open>Long Path Semantic Freeze\<close>
 
 context soundness
 begin
@@ -363,22 +168,15 @@ lemma lps_header_indices_stable:
     and header: "as_header M start data"
   shows "weighted_semantic_indices rT rC M data=weighted_semantic_indices rT rC U data"
 proof -
-  obtain rest where active: "staged_trace_fri_roots data\<noteq>[]"
-    and chain: "ro_absorb_lookup_chain (channel_for_hash_map M) (PState adversary_initial_state)
-      (weighted_semantic_header data@rest) start"
-    using header unfolding as_header_def by blast
-  have messages: "set(weighted_semantic_header data)\<subseteq>transcript_absorb_message_values M"
-    using ro_absorb_lookup_chain_messages_subset[OF chain] by auto
+  have active: "staged_trace_fri_roots data\<noteq>[]" using header unfolding as_header_def by blast
   have tables: "conceptual_table (channel_for_hash_map M) rt (scale*clength)=
       conceptual_table (channel_for_hash_map U) rt (scale*clength)"
     if rt: "rt\<in>set(weighted_semantic_header data)" for rt
   proof -
-    have sub: "merkle_prefix_path_targets {rt} (channel_for_hash_map M)\<subseteq>weighted_semantic_interval_targets M"
-      using messages rt unfolding merkle_prefix_path_targets_def weighted_semantic_interval_targets_def by blast
-    have nt': "\<not>hash_map_new_output_hit (merkle_prefix_path_targets {rt} (channel_for_hash_map M))
-      (channel_for_hash_map M) (channel_for_hash_map U)"
-      using hash_map_new_output_hit_subset[OF sub] nt by blast
-    show ?thesis using conceptual_table_prefix_stable_if_no_target[OF ext nt'] by simp
+    have no: "\<not>hash_map_new_output_hit (merkle_prefix_path_targets {rt} (channel_for_hash_map M))
+        (channel_for_hash_map M) (channel_for_hash_map U)"
+      by (rule as_header_no_merkle_target_hit[OF nt header]) (use rt in auto)
+    show ?thesis using conceptual_table_prefix_stable_if_no_target[OF ext no] by simp
   qed
   show ?thesis by (rule weighted_semantic_map_cong[OF active tables])
 qed
@@ -422,16 +220,6 @@ proof -
     apply (rule exI[of _ "weighted_semantic_indices rT rC M data"], intro conjI)
      apply (rule oldready)
     using raw by (simp only: eq eq')
-qed
-
-lemma lps_routes_roots_cong:
-  assumes roots: "map snd ffs=map snd ffs'" "map snd cfs=map snd cfs'"
-  shows "lpa_route rt ffs cfs M=lpa_route rt ffs' cfs' M"
-proof -
-  have eq: "pair_route_fiber UNIV rt ffs cfs v (channel_for_hash_map M)=
-      pair_route_fiber UNIV rt ffs' cfs' v (channel_for_hash_map M)" for v
-    by (rule ext, rule ea_route_roots_cong[OF roots])
-  show ?thesis unfolding lpa_route_def by (simp only: eq)
 qed
 
 fun lps_semantic_path where
@@ -487,8 +275,6 @@ next
 qed
 
 end
-
-subsection \<open>Long Path Unmarked Event\<close>
 
 context soundness
 begin
@@ -558,87 +344,6 @@ proof -
      apply (rule exI[of _ "as_family rT rC ?V start j"])
     using born acc member by simp_all
 qed
-
-lemma lpu_logged_bound:
-  assumes logged: "lp_rule q m L" and empty: "HashMap s=fmempty"
-  shows "wp_event m (lpu_event rT rC n j) s\<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+
-    fc_charge ({}::'f set) q 0"
-proof -
-  let ?E="lpu_event rT rC n j"
-  let ?I="\<lambda>out. case out of None \<Rightarrow> (0::prob) | Some((x,es),t) \<Rightarrow> if ?E(Some(x,t)) then 1 else 0"
-  let ?V="\<lambda>out. case out of None \<Rightarrow> 0 | Some((x,es),t) \<Rightarrow>
-    lpp_live_total rT rC n j (HashMap s) es (HashMap t)"
-  let ?B="\<lambda>out. case out of None \<Rightarrow> 0 | Some((x,es),t) \<Rightarrow> fc_bad_count ({}::'f set) es"
-  have trace: "lg_trace q m L" using logged by (simp add: lp_rule_def)
-  have erase: "wp_event m ?E s=wp L ?I s"
-    unfolding wp_event_def using lg_wp_erase[OF trace, where P="\<lambda>out. if ?E out then 1 else 0" and s=s]
-    by (simp only: lpu_event_def option.simps if_False)
-  have point: "?I out\<le>?V out+?B out"
-    if mem: "out\<in>set_dist (execute L s)" for out
-  proof (cases out)
-    case None then show ?thesis by simp
-  next
-    case (Some a)
-    obtain x es t where out: "out=Some((x,es),t)" using Some by (cases a) auto
-    show ?thesis
-    proof (cases "?E(Some(x,t))")
-      case False then show ?thesis by (simp add: out)
-    next
-      case True
-      have hist: "fc_history fmempty es (HashMap t)"
-        using trace mem empty unfolding lg_trace_def
-        apply (simp only: out)
-        by fastforce
-      have bound: "1\<le>?V out+?B out"
-      proof (cases "fc_no_bad {} es")
-        case good: True
-        have selected: "lpp_selected_event rT rC n j (Some((x,es),t))"
-          by (rule lpu_history_selected[OF hist good True])
-        obtain e f where clean: "\<not>hash_map_output_collision (channel_for_hash_map (HashMap t))"
-          and member: "e\<in>set es" and birth: "as_birth rT rC j e=Some f"
-          and acc: "lpp_family_accept n f (HashMap t)"
-          using selected unfolding lpp_selected_event_def by auto
-        have alive: "lpl_alive (HashMap s) es (HashMap t)"
-          by (simp add: lpl_alive_def empty hist good clean)
-        have score: "1\<le>lpp_total rT rC n j es (HashMap t)"
-          by (rule lpp_member_score[OF member birth acc])
-        have "1\<le>lpp_total rT rC n j es (HashMap t)+fc_bad_count ({}::'f set) es"
-          by (rule order_trans[OF score]) simp
-        then show ?thesis by (simp add: out lpp_live_total_def alive)
-      next
-        case False
-        have bad: "1\<le>fc_bad_count ({}::'f set) es" by (rule fc_bad_count_detects[OF False])
-        have dead: "\<not>lpl_alive (HashMap s) es (HashMap t)" using False by (simp add: lpl_alive_def)
-        show ?thesis using bad by (simp add: out lpp_live_total_def dead)
-      qed
-      show ?thesis using bound True by (simp add: out)
-    qed
-  qed
-  have cap: "card(fmdom' (HashMap s))\<le>0" by (simp add: empty)
-  have "wp_event m ?E s\<le>wp L (\<lambda>out. ?V out+?B out) s"
-    unfolding erase by (rule wp_mono_on_support) (rule point)
-  also have "...=wp L ?V s+wp L ?B s" by (rule causal_wp_add)
-  also have "...\<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+fc_charge ({}::'f set) q 0"
-    by (rule add_mono[OF lpp_logged_total[OF logged] ll_logged_bad_count[OF logged cap]])
-  finally show ?thesis .
-qed
-
-lemma lpu_program_bound:
-  assumes program: "lc_program q m" and empty: "HashMap s=fmempty"
-  shows "wp_event m (lpu_event rT rC n j) s\<le>nnreal q*(ro_mca_weighted_semantic_base rT rC)^n+
-    fc_charge ({}::'f set) q 0"
-  using program unfolding lc_program_def by (blast intro: lpu_logged_bound[OF _ empty])
-
-lemma lpu_saved_experiment_bound:
-  assumes wf: "staged_budget_wellformed budgets"
-    and controlled: "staged_adversary_controlled budgets A"
-  shows "wp_event (ro_absorb_checked_staged_security_experiment_with_data_state A)
-      (lpu_event rT rC n j) adversary_initial_state\<le>
-    nnreal (ro_absorb_checked_staged_security_hash_query_budget_for budgets)*(ro_mca_weighted_semantic_base rT rC)^n+
-    fc_charge ({}::'f set) (ro_absorb_checked_staged_security_hash_query_budget_for budgets) 0"
-  by (rule lpu_program_bound[OF
-    lc_program_ro_absorb_checked_staged_security_experiment_with_data_state[OF wf controlled]])
-    (simp add: adversary_initial_state_def)
 
 end
 

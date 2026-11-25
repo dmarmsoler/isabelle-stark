@@ -1,4 +1,8 @@
-(*  License: BSD-3-Clause *)
+(*  Title:      Square_Sequence_192_RO_Completeness.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 theory Square_Sequence_192_RO_Completeness
   imports "Stark.Square_Sequence_192_RO_Verifier_Header" "Stark.RO_Honest_Verifier_Query_Replay"
 begin
@@ -19,12 +23,12 @@ interpretation s: soundness combine field_generator_192 field_generator_192 64 1
 
 lemma square_ro_query_round_replay_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and prior: "sent\<le>before"
-    and query: "Some(raw,u)\<in>set_dist(execute s.receive_query_index_challenge before)"
-    and opened: "Some(chunk,t)\<in>set_dist(execute (square_ro_query_opening a z raw) u)"
-    and recorded: "Some((),v)\<in>set_dist(execute (s.ro_record_staged_messages chunk) t)"
+    and query: "Some(raw,u)\<in>set_pmf(s.receive_query_index_challenge before)"
+    and opened: "Some(chunk,t)\<in>set_pmf((square_ro_query_opening a z raw) u)"
+    and recorded: "Some((),v)\<in>set_pmf((s.ro_record_staged_messages chunk) t)"
     and ext: "v\<le>base"
   shows "wp (s.ro_verifier_query_round_program fr (zip tbs trs) tf as (zip cbs crs) cv)
     Q (ro_replay_state base before (chunk@rest)) =
@@ -43,10 +47,10 @@ qed
 
 lemma square_ro_all_queries_replay_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
-    and queries: "Some(chunks,t)\<in>set_dist
-      (execute (s.ro_checked_staged_query_program (square_ro_honest_callbacks a z) trs crs i n) before)"
+    and prefix: "Some(((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and queries: "Some(chunks,t)\<in>set_pmf
+      ((s.ro_checked_staged_query_program (square_ro_honest_callbacks a z) trs crs i n) before)"
     and prior: "sent\<le>before"
     and ext: "t\<le>base"
   shows "wp (ntimes (s.ro_verifier_query_round_program fr (zip tbs trs) tf as (zip cbs crs) cv) n)
@@ -59,12 +63,12 @@ proof (rule s.ro_honest_checked_queries_replay_wp[OF _ _ queries prior ext])
 next
   fix j raw before u chunk t v base rest Q
   assume sb: "sent\<le>before"
-    and query: "Some(raw,u)\<in>set_dist(execute s.receive_query_index_challenge before)"
-    and opened: "Some(chunk,t)\<in>set_dist
-      (execute (query_opening_stage (square_ro_honest_callbacks a z) j raw) u)"
-    and recorded: "Some((),v)\<in>set_dist(execute (s.ro_record_staged_messages chunk) t)"
+    and query: "Some(raw,u)\<in>set_pmf(s.receive_query_index_challenge before)"
+    and opened: "Some(chunk,t)\<in>set_pmf
+      ((query_opening_stage (square_ro_honest_callbacks a z) j raw) u)"
+    and recorded: "Some((),v)\<in>set_pmf((s.ro_record_staged_messages chunk) t)"
     and vb: "v\<le>base"
-  have op: "Some(chunk,t)\<in>set_dist(execute (square_ro_query_opening a z raw) u)"
+  have op: "Some(chunk,t)\<in>set_pmf((square_ro_query_opening a z raw) u)"
     using opened by (simp add: square_ro_honest_callbacks_def)
   show "wp (s.ro_verifier_query_round_program fr (zip tbs trs) tf as (zip cbs crs) cv)
     Q (ro_replay_state base before (chunk@rest)) =
@@ -73,27 +77,27 @@ next
 qed
 
 lemma square_ro_honest_builder_components:
-  assumes build: "Some(data,t)\<in>set_dist
-    (execute (s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
+  assumes build: "Some(data,t)\<in>set_pmf
+    ((s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
       s.adversary_initial_state)"
   obtains sent where
     "Some(((staged_trace_root data,staged_trace_fri_roots data,
       staged_trace_fri_challenges data,staged_trace_final data,staged_alphas data),
       staged_degree data,staged_composition_fri_roots data,
-      staged_composition_fri_challenges data,staged_composition_final data),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
-    "Some(staged_query_chunks data,t)\<in>set_dist
-      (execute (s.ro_checked_staged_query_program (square_ro_honest_callbacks a z)
+      staged_composition_fri_challenges data,staged_composition_final data),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    "Some(staged_query_chunks data,t)\<in>set_pmf
+      ((s.ro_checked_staged_query_program (square_ro_honest_callbacks a z)
         (staged_trace_fri_roots data) (staged_composition_fri_roots data) 0 640) sent)"
   using build
   unfolding s.ro_commitment_prefix_decomposition square_ro_honest_commitment_unchanged
     s.ro_after_commitment_prefix_def
-  by (auto elim!: s.set_dist_bindE intro: that split: prod.splits)
+  by (auto elim!: set_pmf_bindE intro: that split: prod.splits)
 
 lemma square_ro_honest_built_verifier_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and build: "Some(data,t)\<in>set_dist
-      (execute (s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
+    and build: "Some(data,t)\<in>set_pmf
+      ((s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
         s.adversary_initial_state)"
     and ext: "t\<le>base"
   shows "wp s.ro_verify_monad Q
@@ -104,10 +108,10 @@ proof -
     prefix: "Some(((staged_trace_root data,staged_trace_fri_roots data,
       staged_trace_fri_challenges data,staged_trace_final data,staged_alphas data),
       staged_degree data,staged_composition_fri_roots data,
-      staged_composition_fri_challenges data,staged_composition_final data),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
-    and queries: "Some(staged_query_chunks data,t)\<in>set_dist
-      (execute (s.ro_checked_staged_query_program (square_ro_honest_callbacks a z)
+      staged_composition_fri_challenges data,staged_composition_final data),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and queries: "Some(staged_query_chunks data,t)\<in>set_pmf
+      ((s.ro_checked_staged_query_program (square_ro_honest_callbacks a z)
         (staged_trace_fri_roots data) (staged_composition_fri_roots data) 0 640) sent)"
     by (rule square_ro_honest_builder_components[OF build])
   have cb: "s.hash_only_ro 21364931
@@ -124,31 +128,35 @@ qed
 
 lemma square_ro_honest_built_verifier_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-    and build: "Some(data,t)\<in>set_dist
-      (execute (s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
+    and build: "Some(data,t)\<in>set_pmf
+      ((s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
         s.adversary_initial_state)"
-  shows "None\<notin>dom(dist(execute s.ro_verify_monad
-    (s.verifier_state_from_adversary t (s.staged_proof_transcript data))))"
+  shows "None\<notin>set_pmf (s.ro_verify_monad
+    (s.verifier_state_from_adversary t (s.staged_proof_transcript data)))"
   by (rule s.ro_replay_wp_no_failure)
     (rule square_ro_honest_built_verifier_wp[OF endpoint build s.hash_ext_refl])
 
 lemma square_ro_honest_experiment_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-  shows "None\<notin>dom(dist(execute
-    (s.ro_absorb_checked_staged_security_experiment (square_ro_honest_callbacks a z))
-      s.adversary_initial_state))"
+  shows "None\<notin>set_pmf ((s.ro_absorb_checked_staged_security_experiment (square_ro_honest_callbacks a z))
+      s.adversary_initial_state)"
   unfolding s.ro_absorb_checked_staged_security_experiment_def
-proof (rule no_failure_bindI[OF square_ro_honest_checked_builder_no_failure[OF endpoint]])
+proof (rule no_failure_bindI[where m="s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z)"
+    and s="s.adversary_initial_state"])
+  show "None \<notin> set_pmf (s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z)
+      s.adversary_initial_state)"
+    by (rule square_ro_honest_checked_builder_no_failure[OF endpoint])
+next
   fix data t
-  assume build: "Some(data,t)\<in>set_dist
-    (execute (s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
+  assume build: "Some(data,t)\<in>set_pmf
+    ((s.ro_checked_staged_transcript_program (square_ro_honest_callbacks a z))
       s.adversary_initial_state)"
   let ?next="get \<bind> (\<lambda>s. put (s.verifier_state_from_adversary s
     (s.staged_proof_transcript data)) \<bind> (\<lambda>_. s.ro_verify_monad))"
   have replay: "wp ?next Q t=Q (Some(replicate 640 (),ro_replay_state t t []))" for Q
     by (simp only: wp_bind wp_get wp_put option.case prod.case
       square_ro_honest_built_verifier_wp[OF endpoint build s.hash_ext_refl])
-  show "None\<notin>dom(dist(execute ?next t))"
+  show "None\<notin>set_pmf (?next t)"
     by (rule s.ro_replay_wp_no_failure[OF replay])
 qed
 
@@ -158,12 +166,17 @@ lemma square_ro_honest_experiment_acceptance_one:
     (s.ro_absorb_checked_staged_security_experiment (square_ro_honest_callbacks a z))
     (\<lambda>out. \<not>Option.is_none out) s.adversary_initial_state=1"
 proof -
-  have nf: "None\<notin>dom(dist(execute
-    (s.ro_absorb_checked_staged_security_experiment (square_ro_honest_callbacks a z))
-    s.adversary_initial_state))"
+  have nf: "None\<notin>set_pmf ((s.ro_absorb_checked_staged_security_experiment (square_ro_honest_callbacks a z))
+    s.adversary_initial_state)"
     by (rule square_ro_honest_experiment_no_failure[OF endpoint])
-  show ?thesis unfolding wp_event_def wp_def
-    by (rule dist_expect_eq_1) (use nf in \<open>metis Option.is_none_def\<close>)
+  have event: "\<not>Option.is_none out"
+    if "out \<in> set_pmf ((s.ro_absorb_checked_staged_security_experiment (square_ro_honest_callbacks a z))
+        s.adversary_initial_state)" for out
+    using that nf by (cases out) auto
+  show ?thesis unfolding wp_event_def
+    apply (subst measure_pmf.prob_eq_1)
+    using event
+    by (auto simp: AE_measure_pmf_iff)
 qed
 
 end

@@ -1,24 +1,13 @@
-(* Title: Stark/FS_Full_Transcript_Reconstruction.thy
-   License: BSD-3-Clause *)
+(*  Title:      FS_Full_Transcript_Reconstruction.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Full_Transcript_Reconstruction
-  imports FS_Full_Reconstruction_Primitives
+  imports
+  "Stark.RO_Honest_Verifier_Query_Replay" "Stark.FS_Full_Reconstruction_Primitives"
 begin
-
-section \<open>Complete staged reconstruction of a fixed transcript\<close>
-
-text \<open>Pure selectors drive the existing complete staged transcript builder.
-  Alpha echoes and decoded degree remain explicit failure guards. After producing
-  the actual staged proof record, the existing security experiment resets the
-  cursor and counters and runs the whole original verifier.
-
-  The final acceptance identity covers every fixed supplied transcript and every
-  initial oracle cache. The stronger weakest-precondition identity ignores only
-  the final transcript field: serialization discards unused suffixes. Initial
-  protocol fields are those of the actual reset experiment, not arbitrary
-  counters. This does not compile an adaptive transcript-producing attacker,
-  equate operational oracle-call counts, translate conventional query budgets,
-  or change a public soundness bound.\<close>
 
 context soundness
 begin
@@ -56,8 +45,8 @@ lemma fs_replay_initial_cache:
   by (simp add: ro_replay_state_def verifier_state_from_adversary_def)
 
 lemma fs_sliced_header_replay:
-  assumes out: "Some(((fr,rs,bs,tf,supplied),dg,crs,cbs,cf),hdr)\<in>set_dist
-    (execute(ro_commitment_prefix(fs_sliced_callbacks A fr rs tf supplied dg crs cf source))
+  assumes out: "Some(((fr,rs,bs,tf,supplied),dg,crs,cbs,cf),hdr)\<in>set_pmf
+    ((ro_commitment_prefix(fs_sliced_callbacks A fr rs tf supplied dg crs cf source))
       (verifier_state_from_adversary base []))"
     and guard: "to_nat dg\<le>maxDegree"
     and ext: "hdr\<le>final"
@@ -79,7 +68,7 @@ lemma fs_sliced_after_prefix_replay:
     and "prefix \<equiv> ((fr,rs,bs,tf,supplied),dg,crs,cbs,cf)"
     and "L \<equiv> verifier_query_round_transcript_length 0 rs crs"
     and "query \<equiv> ntimes(ro_verifier_query_round_program fr (zip bs rs) tf supplied (zip cbs crs) cf)rounds"
-  assumes header: "Some(prefix,hdr)\<in>set_dist(execute(ro_commitment_prefix B)
+  assumes header: "Some(prefix,hdr)\<in>set_pmf((ro_commitment_prefix B)
       (verifier_state_from_adversary base []))"
     and lens: "length bs=length rs" "length cbs=length crs"
     and guard: "to_nat dg\<le>maxDegree"
@@ -104,7 +93,7 @@ proof -
   have replay: "wp ro_verify_monad F
       (verifier_state_from_adversary final (staged_proof_transcript(?data chunks))) =
     wp query F (?saved\<lparr>HashMap:=HashMap final\<rparr>)"
-    if out: "Some(chunks,final)\<in>set_dist(execute ?driver hdr)" for chunks final
+    if out: "Some(chunks,final)\<in>set_pmf(?driver hdr)" for chunks final
   proof -
     have cb: "\<And>j raw. hash_only_ro 0 (query_opening_stage B j raw)"
       unfolding B_def by (rule fs_sliced_callback_fields(7))
@@ -131,7 +120,7 @@ proof -
         \<bind> (\<lambda>_. ro_verify_monad)))) F hdr =
     wp(?driver \<bind> (\<lambda>_. ?reset \<bind> (\<lambda>_. query))) F hdr"
   proof (simp only: wp_bind wp_get wp_put wp_modify option.case prod.case, rule fs_wp_cong_on_support)
-    fix out assume out: "out\<in>set_dist(execute ?driver hdr)"
+    fix out assume out: "out\<in>set_pmf(?driver hdr)"
     show "(case out of None \<Rightarrow> F None | Some(chunks,final) \<Rightarrow>
       wp ro_verify_monad F (verifier_state_from_adversary final (staged_proof_transcript(?data chunks)))) =
       (case out of None \<Rightarrow> F None | Some(x,final) \<Rightarrow> wp query F (?saved\<lparr>HashMap:=HashMap final\<rparr>))"
@@ -178,7 +167,7 @@ proof -
   have continuation: "wp(ro_after_commitment_prefix ?B prefix \<bind> (\<lambda>data.
       get \<bind> (\<lambda>final. put(verifier_state_from_adversary final(staged_proof_transcript data))
         \<bind> (\<lambda>_. ro_verify_monad)))) F hdr = wp(?follow prefix) F hdr"
-    if pout: "Some(prefix,hdr)\<in>set_dist(execute(ro_commitment_prefix ?B) ?initial)"
+    if pout: "Some(prefix,hdr)\<in>set_pmf((ro_commitment_prefix ?B) ?initial)"
     for prefix hdr
   proof -
     obtain bs cbs where prefix: "prefix=((fr,rs,bs,tf,supplied),dg,crs,cbs,cf)"
@@ -255,15 +244,6 @@ proof -
   qed
 qed
 
-corollary fs_fixed_transcript_full_reconstruction_acceptance:
-  "wp_event(ro_absorb_checked_staged_security_experiment
-      (fs_fixed_transcript_staged_adversary A source)) accepted
-      (verifier_state_from_adversary base []) =
-    wp_event ro_verify_monad accepted (verifier_state_from_adversary base source)"
-  unfolding wp_event_def
-  by (rule fs_fixed_transcript_full_reconstruction_wp)
-    (simp add: fs_ignores_transcript_def accepted_def)
-
 lemma fs_fixed_transcript_callbacks_controlled:
   "controlled_ro_program 0 (trace_root_stage(fs_fixed_transcript_staged_adversary A source))"
   "controlled_ro_program 0 (trace_fri_root_stage(fs_fixed_transcript_staged_adversary A source) j bs)"
@@ -276,29 +256,5 @@ lemma fs_fixed_transcript_callbacks_controlled:
     fs_header_callbacks_def Let_def assert_def fs_throw_bind split: prod.splits if_splits)
 
 end
-ML \<open>
-  val checked = @{thms
-    soundness.fs_replay_controlled_fields
-    soundness.fs_controlled_degree_header_replay
-    soundness.fs_phase_suffix_wp
-    soundness.fs_actual_query_suffix_irrelevant
-    soundness.fs_sliced_query_chunks
-    soundness.fs_guarded_prefix_outcome
-    soundness.fs_checked_query_word_count
-    soundness.fs_sliced_query_reset_transcript
-    soundness.fs_sliced_query_replay_suffix
-    soundness.fs_sliced_header_replay
-    soundness.fs_sliced_after_prefix_replay
-    soundness.fs_sliced_full_experiment_wp
-    soundness.fs_fixed_transcript_full_reconstruction_wp
-    soundness.fs_fixed_transcript_full_reconstruction_acceptance
-    soundness.fs_fixed_transcript_callbacks_controlled};
-  List.app (fn th =>
-    if null (Thm.hyps_of th) andalso null (Thm_Deps.all_oracles [th])
-    then () else error "Unexpected full reconstruction proof dependency") checked;
-  val _ = if Thm.nprems_of @{thm soundness.fs_fixed_transcript_full_reconstruction_acceptance} = 1
-    andalso Thm.nprems_of @{thm soundness.fs_fixed_transcript_full_reconstruction_wp} = 2
-    then () else error "Unexpected final reconstruction premise count";
-  writeln ("Full reconstruction checked conclusions: " ^ Int.toString (length checked));
-\<close>
+
 end

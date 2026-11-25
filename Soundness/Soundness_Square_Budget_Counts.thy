@@ -1,5 +1,8 @@
-(* Title: Stark/Soundness_Square_Budget_Counts.thy
-   License: BSD-3-Clause *)
+(*  Title:      Soundness_Square_Budget_Counts.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory Soundness_Square_Budget_Counts
   imports Stark.Staged_Security_Experiment_RO_Verifier_Budgets

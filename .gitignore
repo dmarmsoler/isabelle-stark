@@ -1,3 +1,16 @@
-## Isabelle auxiliary files:
 *~
+*.log
 output/document
+Execution/build/
+/__pycache__
+*.aux
+*.out
+*.fls
+*.fdb_latexmk
+*.dvi
+*.toc
+/.codex
+/research
+/report/.latex-build/
+/report/*.bbl
+/report/*.blg

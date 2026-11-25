@@ -1,39 +1,20 @@
+(*  Title:      Soundness_FRI_Conditioned_Quantitative_Split.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_Conditioned_Quantitative_Split
   imports
-    Soundness_FRI_Conditioned_Builder_Split
-    Soundness_FRI_Conditioned_Query_Fiber
+  "Stark.Soundness_FRI_Conditioned_Authenticated_Bridge" "Stark.Soundness_FRI_Full_Cover_Reasons" "Stark.Soundness_FRI_Conditioned_Builder_Split"
+  "FRI_Mathematics.Multiround_Fold_Soundness"
+  "Stark.Soundness_FRI_Conditioned_Query_Head"
 begin
+
+setup \<open>Native_Probability_Visibility.restore\<close>
 
 context soundness
 begin
-
-lemma first_true_transition:
-  assumes start_false: "\<not> P 0"
-    and end_true: "P n"
-  shows "\<exists>i < n. \<not> P i \<and> P (Suc i)"
-  using start_false end_true
-proof (induction n)
-  case 0
-  then show ?case by simp
-next
-  case (Suc n)
-  show ?case
-  proof (cases "P n")
-    case True
-    then obtain i where i_bound: "i < n"
-      and i_false: "\<not> P i"
-      and suc_true: "P (Suc i)"
-      using Suc.IH Suc.prems by blast
-    show ?thesis
-      by (intro exI[of _ i] conjI)
-        (use i_bound i_false suc_true in simp_all)
-  next
-    case False
-    show ?thesis
-      by (intro exI[of _ n] conjI)
-        (use False Suc.prems in simp_all)
-  qed
-qed
 
 lemma conceptual_sampled_chain_conditioned_quantitative_split:
   assumes challenge_space:
@@ -90,87 +71,42 @@ lemma conceptual_sampled_chain_conditioned_quantitative_split:
         query_idxs \<in>
           fri_conditioned_residual_query_lists roots challenges layers i)"
 proof -
-  let ?P =
-    "\<lambda>i. fri_table_low_degree_on
-      (fri_degree_after i (fri_padded_degree_bound d))
-      (fri_canonical_domain_at i)
-      (fri_conditioned_layer_table i (layers ! i))"
-  have start_false: "\<not> ?P 0"
+  let ?low = "\<lambda>i. fri_table_low_degree_on
+    (fri_degree_after i (fri_padded_degree_bound d))
+    (fri_canonical_domain_at i)
+    (fri_conditioned_layer_table i (layers ! i))"
+  have initial: "\<not> ?low 0"
     using start_not_low by simp
-  have end_true: "?P (length challenges)"
-    by (rule final_low)
-  have transition: "\<exists>i < length challenges. \<not> ?P i \<and> ?P (Suc i)"
-    by (rule first_true_transition[OF start_false end_true])
-  then obtain i where i_bound: "i < length challenges"
-    and current_not_low: "\<not> ?P i"
-    and next_low: "?P (Suc i)"
-    by blast
+  obtain i where active: "i < length challenges"
+    and current_not_low: "\<not> ?low i"
+    and next_low: "?low (Suc i)"
+    using first_true_transition[OF initial final_low] by blast
+  have agreement:
+      "fri_evidence_next_idx roots query_idxs r i \<in>
+        fri_conditioned_agreement_indices i
+          (layers ! i) (layers ! Suc i) (challenges ! i)"
+    if query: "r < length query_idxs" for r
+    by (rule conditioned_sample_agreement[OF eval_power])
+      (use active round_count rounds_le layer_cover
+        sampled[OF query active] in simp_all)
+  have residual_queries:
+      "query_idxs \<in>
+        fri_conditioned_residual_query_lists roots challenges layers i"
+    using agreement unfolding fri_conditioned_residual_query_lists_def by simp
   show ?thesis
-  proof (cases
-      "challenges ! i \<in>
-        fri_conditioned_bad_challenges d committed i
-          (take i challenges)")
+  proof (cases "challenges ! i \<in>
+      fri_conditioned_bad_challenges d committed i (take i challenges)")
     case True
-    have bad:
-        "challenges \<in> generic_fri_bad_challenge_lists
-          (length challenges)
-          (fri_conditioned_bad_challenges d committed)"
-      using challenge_space i_bound True
+    have "challenges \<in> generic_fri_bad_challenge_lists
+        (length challenges) (fri_conditioned_bad_challenges d committed)"
+      using challenge_space active True
       unfolding generic_fri_bad_challenge_lists_def
-        fri_multiround_bad_challenge_lists_def
-      by blast
+        fri_multiround_bad_challenge_lists_def by blast
     then show ?thesis by simp
   next
     case False
-    have agreement_all:
-        "\<forall>round_idx < length query_idxs.
-          fri_evidence_next_idx roots query_idxs round_idx i \<in>
-            fri_conditioned_agreement_indices i
-              (layers ! i) (layers ! Suc i) (challenges ! i)"
-    proof (intro allI impI)
-      fix round_idx
-      assume round_bound: "round_idx < length query_idxs"
-      have sampled_i:
-          "fri_evidence_next_idx roots query_idxs round_idx i <
-              length (fri_canonical_domain_at i) div 2 \<and>
-            fri_conditioned_layer_table (Suc i) (layers ! Suc i) !
-                fri_evidence_next_idx roots query_idxs round_idx i =
-              fri_table_fold_value (challenges ! i)
-                (fri_conditioned_layer_table i (layers ! i))
-                (fri_canonical_domain_at i)
-                (length (fri_canonical_domain_at i))
-                (2 ^ i)
-                (fri_evidence_next_idx roots query_idxs round_idx i)"
-        by (rule sampled[OF round_bound i_bound])
-      have split:
-          "challenges ! i \<in>
-              fri_conditioned_bad_challenges d committed i
-                (take i challenges) \<or>
-            fri_evidence_next_idx roots query_idxs round_idx i \<in>
-              fri_conditioned_agreement_indices i
-                (layers ! i) (layers ! Suc i) (challenges ! i)"
-        by (rule conditioned_transition_challenge_or_agreement[
-            where N=N and d=d and i=i
-              and committed=committed
-              and prefix="take i challenges"
-              and idx="fri_evidence_next_idx roots query_idxs round_idx i"
-              and b="challenges ! i",
-            OF eval_power])
-          (use round_count rounds_le layer_cover committed_path
-            current_not_low next_low sampled_i i_bound in simp_all)
-      show
-          "fri_evidence_next_idx roots query_idxs round_idx i \<in>
-            fri_conditioned_agreement_indices i
-              (layers ! i) (layers ! Suc i) (challenges ! i)"
-        using split False by blast
-    qed
-    have residual:
-        "query_idxs \<in>
-          fri_conditioned_residual_query_lists roots challenges layers i"
-      using agreement_all
-      unfolding fri_conditioned_residual_query_lists_def by simp
     show ?thesis
-      using i_bound False current_not_low next_low residual by blast
+      using active False current_not_low next_low residual_queries by blast
   qed
 qed
 
@@ -330,7 +266,6 @@ proof -
           start_not_low final_low sampled])
     by simp_all
 qed
-
 
 lemma fri_builder_authenticated_chain_online_or_quantitative_residual:
   assumes chain:
@@ -516,6 +451,40 @@ proof -
     then show ?thesis by simp
   qed
 qed
+
+
+lemma fri_builder_authenticated_chain_online_or_quantitative_query:
+  assumes chain:
+      "generic_fri_recorded_value_chain_evidence roots challenges final_value
+        query_idxs round_layers"
+    and eval_power: "clength * scale = 2 ^ N"
+    and round_count: "length challenges = ceil_log (Suc d)"
+    and rounds_le: "ceil_log (Suc d) \<le> N"
+    and builder_ext: "builder_state \<le> final_state"
+    and builder_clean: "\<not> hash_map_output_collision builder_state"
+    and no_builder_target:
+      "\<not> hash_map_new_output_hit
+        (merkle_prefix_path_targets (set roots) builder_state)
+        builder_state final_state"
+    and authenticated:
+      "generic_fri_recorded_chunks_authenticated roots query_idxs
+        round_layers final_state"
+    and start_not_low:
+      "\<not> fri_table_low_degree_on (fri_padded_degree_bound d)
+        (fri_canonical_domain_at 0)
+        (fri_conditioned_layer_table 0
+          (fri_builder_conceptual_layers roots builder_state final_value ! 0))"
+    and query_space: "query_idxs \<in> fri_query_index_list_space"
+  shows "(\<exists>j < length challenges.
+      challenges ! j \<in> fri_online_bad_challenges d j builder_state (roots ! j)) \<or>
+    (\<exists>i < length challenges.
+      query_idxs \<in> fri_conditioned_quantitative_residual_query_lists_at
+        d roots challenges final_value builder_state i)"
+  using fri_builder_authenticated_chain_online_or_quantitative_residual[
+    OF chain eval_power round_count rounds_le builder_ext builder_clean
+      no_builder_target authenticated start_not_low] query_space
+  unfolding fri_conditioned_quantitative_residual_query_lists_at_def
+  by blast
 
 end
 

@@ -1,17 +1,13 @@
+(*  Title:      FS_Challenge_Accounting.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Challenge_Accounting
- imports FS_Builder_Witness_Accounting Soundness_RO_Drift_Per_Key
-   Soundness_FRI_Correlated_Agreement_Adaptive_Charging
-   Soundness_FRI_Robust_Decoded_Alpha_Pivot
+ imports
+  "Stark.FS_Builder_Witness_Accounting" "Stark.Soundness_RO_Drift_Per_Key" "Stark.Soundness_FRI_Correlated_Agreement_Adaptive_Charging" "Stark.Soundness_FRI_Robust_Decoded_Alpha_Pivot"
 begin
-
-section \<open>Per-key, replay-aware MCA and alpha relation charges\<close>
-
-text \<open>All old drift activations are retained. Supported clean builder
-  outcomes permit recapping the unchanged relations at the single-run builder
-  budget. The two MCA bounds are joint clean-and-bad probabilities, not
-  conditional probabilities. The alpha relation alone is not the complete
-  decoded-alpha event.\<close>
 
 context soundness
 begin
@@ -23,15 +19,18 @@ lemma fs_per_key_bounded_transition:
    and finite: "finite T" and cap: "card T\<le>2*card(fmdom' M)+2"
  shows "card {y. hash_state_relation_transition (conditioned_fri_relation_bounded L R)
    M (fmupd x y M)} \<le> b+(2*L+2)"
-proof (rule conditioned_fri_bounded_transition_fiber_card_bound[OF fresh])
- show "card(fmdom' M)\<le>L \<Longrightarrow> card {y. hash_state_relation_direct_activation R M x y}\<le>b"
-   by (rule direct)
- assume domain: "card(fmdom' M)\<le>L"
- have "card {y. hash_state_relation_drift_activation R M x y}\<le>card T"
-   by (rule card_mono[OF finite subset])
- then show "card {y. hash_state_relation_drift_activation R M x y}\<le>2*L+2"
-   using cap domain by linarith
+unfolding hash_relation_transition_fmap conditioned_fri_relation_bounded_fmap
+proof (rule fmap_guarded_transition_target_card[where U=UNIV and T=T, simplified])
+ show "\<And>v. card (fmdom' (fmupd x v M)) \<le> L \<Longrightarrow> card (fmdom' M) \<le> L"
+   by (rule fmap_domain_cap_update)
+ show "card (fmdom' M) \<le> L \<Longrightarrow> card {v. fmap_relation_direct R M x v} \<le> b"
+   using direct by (simp add: hash_relation_direct_fmap)
+ show "card (fmdom' M) \<le> L \<Longrightarrow> {v. fmap_relation_drift R M x v} \<subseteq> T"
+   using subset by (simp add: hash_relation_drift_fmap)
+ show "card (fmdom' M) \<le> L \<Longrightarrow> card T \<le> 2*L+2"
+   using cap by linarith
 qed
+
 
 lemma fs_trace_per_key_transition:
  assumes fresh: "fmlookup M x=None" and ep: "clength*scale=2^N"
@@ -73,7 +72,7 @@ lemma fs_alpha_per_key_transition:
 lemma fs_builder_bounded_recap:
  assumes fixed: "fs_fixed P" and bound: "fs_query_bound Q P"
    and outcome: "Some (((prefix,prefix_state),data,query_start,raws,query_states),t)
-     \<in>set_dist(execute (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+     \<in>set_pmf((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
        (fs_compile_replay A P)) adversary_initial_state)"
    and clean: "\<not>hash_map_output_collision t"
    and old: "hash_state_relation_transition (conditioned_fri_relation_bounded L R)
@@ -100,7 +99,7 @@ lemma fs_compiled_trace_relation:
        mca_conditioned_trace_fri_bad_challenge_relation)
      (HashMap adversary_initial_state))
    adversary_initial_state \<le>
-     nnreal(fs_builder_fresh_budget Q*(fri_mca_direct_cap+(2*fs_builder_fresh_budget Q+2)))/nnreal size"
+     real(fs_builder_fresh_budget Q*(fri_mca_direct_cap+(2*fs_builder_fresh_budget Q+2)))/real size"
  by (rule fs_builder_witness_relation[OF fixed bound])
    (rule fs_trace_per_key_transition[OF _ ep fit rate])
 
@@ -115,7 +114,7 @@ lemma fs_compiled_composition_relation:
        mca_conditioned_composition_fri_bad_challenge_relation)
      (HashMap adversary_initial_state))
    adversary_initial_state \<le>
-     nnreal(fs_builder_fresh_budget Q*(fri_mca_direct_cap+(2*fs_builder_fresh_budget Q+2)))/nnreal size"
+     real(fs_builder_fresh_budget Q*(fri_mca_direct_cap+(2*fs_builder_fresh_budget Q+2)))/real size"
  by (rule fs_builder_witness_relation[OF fixed bound])
    (rule fs_composition_per_key_transition[OF _ ep fit rate])
 
@@ -128,7 +127,7 @@ lemma fs_compiled_alpha_relation:
        robust_alpha_pivot_absorbed_query_relation)
      (HashMap adversary_initial_state))
    adversary_initial_state \<le>
-     nnreal(fs_builder_fresh_budget Q*(1+(2*fs_builder_fresh_budget Q+2)))/nnreal size"
+     real(fs_builder_fresh_budget Q*(1+(2*fs_builder_fresh_budget Q+2)))/real size"
  by (rule fs_builder_witness_relation[OF fixed bound])
    (rule fs_alpha_per_key_transition)
 
@@ -144,51 +143,22 @@ lemma fs_compiled_trace_mca_bad:
       | Some ((prefix_with_state, data, query_start, raws, query_states), state) \<Rightarrow>
         fri_mca_trace_builder_bad data state)
     adversary_initial_state \<le>
-      nnreal (q * (fri_mca_direct_cap + (2*q+2))) / nnreal size"
+      real (q * (fri_mca_direct_cap + (2*q+2))) / real size"
 proof -
-  have wf: "staged_budget_wellformed(fs_replay_budgets Q)"
+  have wf: "staged_budget_wellformed (fs_replay_budgets Q)"
     by (rule fs_replay_budgets_wellformed)
-  have controlled: "staged_adversary_controlled(fs_replay_budgets Q) (fs_compile_replay A P)"
+  have controlled: "staged_adversary_controlled (fs_replay_budgets Q) (fs_compile_replay A P)"
     by (rule fs_compile_replay_controlled[OF bound fixed])
-  let ?m = "ro_checked_staged_transcript_program_with_first_root_and_query_witnesses (fs_compile_replay A P)"
-  let ?R = "conditioned_fri_relation_bounded q
-    mca_conditioned_trace_fri_bad_challenge_relation"
-  let ?E = "\<lambda>out. case out of None \<Rightarrow> False
-    | Some ((prefix_with_state, data, query_start, raws, query_states), state) \<Rightarrow>
-      fri_mca_trace_builder_bad data state"
-  have mono: "wp_event ?m ?E adversary_initial_state \<le>
-    wp_event ?m (hash_state_relation_transition_event ?R
-      (HashMap adversary_initial_state)) adversary_initial_state"
-  proof (rule wp_event_mono_on_support)
-    fix out
-    assume support: "out \<in> set_dist (execute ?m adversary_initial_state)"
-      and event: "?E out"
-    obtain prefix prefix_state data query_start raws query_states state where
-      out: "out = Some (((prefix, prefix_state), data, query_start, raws, query_states), state)"
-      and bad: "fri_mca_trace_builder_bad data state"
-      using event by (cases out) auto
-    have hit: "\<exists>j < length (staged_trace_fri_roots data).
-      staged_trace_fri_challenges data ! j \<in>
-        fri_mca_online_bad_challenges (clength - 1) (fri_mca_quarter_radii j) j
-          state (staged_trace_fri_roots data ! j)"
-      using bad unfolding fri_mca_trace_builder_bad_def fri_mca_chain_bad_event_def by auto
-    have "hash_state_relation_transition ?R (HashMap adversary_initial_state) (HashMap state)"
-      unfolding q_def
-      apply (rule fs_builder_bounded_recap[OF fixed bound support[unfolded out]])
-       apply (use bad in \<open>fastforce simp: fri_mca_trace_builder_bad_def fri_mca_composition_builder_bad_def\<close>)
-      by (rule checked_builder_trace_mca_online_bad_imp_bounded_relation_transition[
-        OF wf controlled support[unfolded out] _ _ hit])
-        (use bad in \<open>auto simp: fri_mca_trace_builder_bad_def\<close>)
-    then show "hash_state_relation_transition_event ?R (HashMap adversary_initial_state) out"
-      unfolding out hash_state_relation_transition_event_def by simp
-  qed
-  also have "wp_event ?m (hash_state_relation_transition_event ?R
-      (HashMap adversary_initial_state)) adversary_initial_state \<le>
-    nnreal (q * (fri_mca_direct_cap + (2*q+2))) / nnreal size"
-    unfolding q_def by (rule
-      fs_compiled_trace_relation[
-        OF fixed bound ep fit rate])
-  finally show ?thesis .
+  show ?thesis
+    unfolding q_def
+    apply (rule checked_builder_bad_relation_bound[
+      where R=mca_conditioned_trace_fri_bad_challenge_relation
+        and L="fs_builder_fresh_budget Q"])
+      apply (erule trace_mca_bad_evidence[OF wf controlled])
+      apply assumption
+     apply (erule fs_builder_witness_domain[OF fixed bound])
+     apply (simp add: fri_mca_trace_builder_bad_def)
+    by (rule fs_compiled_trace_relation[OF fixed bound ep fit rate])
 qed
 
 lemma fs_compiled_composition_mca_bad:
@@ -203,60 +173,24 @@ lemma fs_compiled_composition_mca_bad:
       | Some ((prefix_with_state, data, query_start, raws, query_states), state) \<Rightarrow>
         fri_mca_composition_builder_bad data state)
     adversary_initial_state \<le>
-      nnreal (q * (fri_mca_direct_cap + (2*q+2))) / nnreal size"
+      real (q * (fri_mca_direct_cap + (2*q+2))) / real size"
 proof -
-  have wf: "staged_budget_wellformed(fs_replay_budgets Q)"
+  have wf: "staged_budget_wellformed (fs_replay_budgets Q)"
     by (rule fs_replay_budgets_wellformed)
-  have controlled: "staged_adversary_controlled(fs_replay_budgets Q) (fs_compile_replay A P)"
+  have controlled: "staged_adversary_controlled (fs_replay_budgets Q) (fs_compile_replay A P)"
     by (rule fs_compile_replay_controlled[OF bound fixed])
-  let ?m = "ro_checked_staged_transcript_program_with_first_root_and_query_witnesses (fs_compile_replay A P)"
-  let ?R = "conditioned_fri_relation_bounded q
-    mca_conditioned_composition_fri_bad_challenge_relation"
-  let ?E = "\<lambda>out. case out of None \<Rightarrow> False
-    | Some ((prefix_with_state, data, query_start, raws, query_states), state) \<Rightarrow>
-      fri_mca_composition_builder_bad data state"
-  have mono: "wp_event ?m ?E adversary_initial_state \<le>
-    wp_event ?m (hash_state_relation_transition_event ?R
-      (HashMap adversary_initial_state)) adversary_initial_state"
-  proof (rule wp_event_mono_on_support)
-    fix out
-    assume support: "out \<in> set_dist (execute ?m adversary_initial_state)"
-      and event: "?E out"
-    obtain prefix prefix_state data query_start raws query_states state where
-      out: "out = Some (((prefix, prefix_state), data, query_start, raws, query_states), state)"
-      and bad: "fri_mca_composition_builder_bad data state"
-      using event by (cases out) auto
-    have hit: "\<exists>j < length (staged_composition_fri_roots data).
-      staged_composition_fri_challenges data ! j \<in>
-        fri_mca_online_bad_challenges (to_nat (staged_degree data)) (fri_mca_quarter_radii j) j
-          state (staged_composition_fri_roots data ! j)"
-      using bad unfolding fri_mca_composition_builder_bad_def fri_mca_chain_bad_event_def by auto
-    have "hash_state_relation_transition ?R (HashMap adversary_initial_state) (HashMap state)"
-      unfolding q_def
-      apply (rule fs_builder_bounded_recap[OF fixed bound support[unfolded out]])
-       apply (use bad in \<open>fastforce simp: fri_mca_trace_builder_bad_def fri_mca_composition_builder_bad_def\<close>)
-      by (rule checked_builder_composition_mca_online_bad_imp_bounded_relation_transition[
-        OF wf controlled support[unfolded out] _ _ _ hit])
-        (use bad in \<open>auto simp: fri_mca_composition_builder_bad_def\<close>)
-    then show "hash_state_relation_transition_event ?R (HashMap adversary_initial_state) out"
-      unfolding out hash_state_relation_transition_event_def by simp
-  qed
-  also have "wp_event ?m (hash_state_relation_transition_event ?R
-      (HashMap adversary_initial_state)) adversary_initial_state \<le>
-    nnreal (q * (fri_mca_direct_cap + (2*q+2))) / nnreal size"
-    unfolding q_def by (rule
-      fs_compiled_composition_relation[
-        OF fixed bound ep fit rate])
-  finally show ?thesis .
+  show ?thesis
+    unfolding q_def
+    apply (rule checked_builder_bad_relation_bound[
+      where R=mca_conditioned_composition_fri_bad_challenge_relation
+        and L="fs_builder_fresh_budget Q"])
+      apply (erule composition_mca_bad_evidence[OF wf controlled])
+      apply assumption
+     apply (erule fs_builder_witness_domain[OF fixed bound])
+     apply (simp add: fri_mca_composition_builder_bad_def)
+    by (rule fs_compiled_composition_relation[OF fixed bound ep fit rate])
 qed
 
 end
 
-ML \<open>
-  List.app (fn th =>
-    if null (Thm.hyps_of th) andalso null (Thm_Deps.all_oracles [th])
-    then () else error "Unexpected challenge accounting dependency")
-    @{thms soundness.fs_compiled_trace_mca_bad soundness.fs_compiled_composition_mca_bad
-      soundness.fs_compiled_alpha_relation soundness.fs_builder_bounded_recap};
-\<close>
 end

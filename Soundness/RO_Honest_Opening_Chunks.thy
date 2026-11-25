@@ -1,11 +1,11 @@
-(*  Title:      Stark/RO_Honest_Opening_Chunks.thy
+(*  Title:      RO_Honest_Opening_Chunks.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
 *)
 
 theory RO_Honest_Opening_Chunks
- imports "Stark.RO_Honest_Composition_Reconstruction"
+ imports "Stark.RO_Honest_Commitment_Replay"
 begin
 
 section \<open>Honest Merkle Openings and Query Chunks\<close>
@@ -67,18 +67,31 @@ lemma protocol_honest_path_authenticates:
       (get_authentication_path (length xs) idx tree))
     (\<lambda>out. case out of None \<Rightarrow> False | Some (r,_) \<Rightarrow> r=value tree) s=1"
 proof -
-  have nf: "None \<notin> dom (dist (execute
-    (protocol_merkle.check_authentication_path (length xs) idx (MerkleLeaf (xs!idx))
-      (get_authentication_path (length xs) idx tree)) s))"
-    by (rule hash_only_ro_no_failure[OF hash_only_ro_authentication_path])
-  show ?thesis
+  have no_failure: "None \<notin> set_pmf
+      (protocol_check_authentication_path (length xs) idx (xs!idx)
+        (get_authentication_path (length xs) idx tree) s)"
     unfolding protocol_check_authentication_path_def
-    using protocol_merkle.check_created_tree[OF ct[unfolded protocol_created_tree_def],
-      of n idx "MerkleLeaf (xs!idx)" s] len idx ext nf by simp
+    by (rule hash_only_ro_no_failure[OF hash_only_ro_authentication_path])
+  have event: "(case out of None \<Rightarrow> False | Some (r,_) \<Rightarrow> r=value tree)"
+    if out: "out \<in> set_pmf (protocol_check_authentication_path (length xs) idx (xs!idx)
+        (get_authentication_path (length xs) idx tree) s)" for out
+  proof (cases out)
+    case None
+    then show ?thesis using out no_failure by simp
+  next
+    case (Some pair)
+    obtain r t where pair: "pair=(r,t)" by (cases pair) auto
+    have "r=value tree"
+      using protocol_check_created_tree_outcome[OF ct len idx refl ext] out Some pair by simp
+    then show ?thesis using Some pair by simp
+  qed
+  show ?thesis
+    unfolding wp_event_def
+    by (subst measure_pmf.prob_eq_1) (auto simp: AE_measure_pmf_iff intro: event)
 qed
 
 lemma protocol_created_path_length:
-  assumes out: "Some (tree,t) \<in> set_dist (execute (protocol_create xs) s)"
+  assumes out: "Some (tree,t) \<in> set_pmf ((protocol_create xs) s)"
     and ne: "xs \<noteq> []"
   shows "length (get_authentication_path (length xs) idx tree)=floor_log (length xs)"
   using protocol_merkle.create_get_authentication_path_len[OF out[unfolded protocol_create_def]]
@@ -206,7 +219,7 @@ next
 qed
 
 lemma honest_create_trees_outcome:
-  assumes out: "Some (pairs,t)\<in>set_dist (execute (honest_create_trees xss) s)"
+  assumes out: "Some (pairs,t)\<in>set_pmf ((honest_create_trees xss) s)"
   shows "s\<le>t \<and> map fst pairs=xss \<and>
     (\<forall>xs tree. (xs,tree)\<in>set pairs \<longrightarrow> protocol_created_tree xs tree t \<and>
       (xs\<noteq>[] \<longrightarrow> (\<forall>j. length (get_authentication_path (length xs) j tree)=floor_log (length xs))))"
@@ -217,10 +230,10 @@ proof (induction xss arbitrary: pairs s t)
 next
   case (Cons xs xss)
   obtain tree u rest where
-    head: "Some (tree,u)\<in>set_dist (execute (protocol_create xs) s)"
-    and tail: "Some (rest,t)\<in>set_dist (execute (honest_create_trees xss) u)"
+    head: "Some (tree,u)\<in>set_pmf ((protocol_create xs) s)"
+    and tail: "Some (rest,t)\<in>set_pmf ((honest_create_trees xss) u)"
     and pairs: "pairs=(xs,tree)#rest"
-    using Cons.prems by (auto elim!: set_dist_bindE split: prod.splits)
+    using Cons.prems by (auto elim!: set_pmf_bindE split: prod.splits)
   have su: "s\<le>u" and ct: "protocol_created_tree xs tree u"
     using protocol_create_outcome[OF head] by auto
   note ih=Cons.IH[OF tail]

@@ -1,30 +1,20 @@
-(* Title: Stark/FS_Full_Reconstruction_Primitives.thy
-   License: BSD-3-Clause *)
+(*  Title:      FS_Full_Reconstruction_Primitives.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Full_Reconstruction_Primitives
-  imports FS_Guarded_Header_Reconstruction RO_Honest_Verifier_Header
-    RO_Honest_Verifier_Query_Replay
+  imports
+  "Stark.FS_Query_Phase_Prescan" "Stark.FS_Guarded_Header_Reconstruction" "Stark.RO_Honest_Verifier_Header"
 begin
-
-section \<open>Guarded replay and unused transcript suffixes\<close>
-
-text \<open>Supported header replay needs protocol-field preservation, not unconditional
-  success of the degree callback. The local extension below derives that
-  preservation from the existing controlled oracle syntax. Other header callbacks
-  retain the existing hash-only interface.
-
-  The suffix lemmas classify the actual verifier reads and counted query draws.
-  They preserve failure and every postcondition that ignores only the final
-  transcript field. This is needed because the existing staged serialization
-  omits unused trailing words. No empty-transcript guard, freshness condition,
-  oracle restriction or public soundness premise is introduced.\<close>
 
 context soundness
 begin
 
 lemma fs_replay_controlled_fields:
   assumes prog: "controlled_ro_program q m"
-    and out: "Some(x,t)\<in>set_dist(execute m s)"
+    and out: "Some(x,t)\<in>set_pmf(m s)"
   shows "ro_replay_state base t xs=ro_replay_state base s xs"
   using controlled_ro_program_preserves_protocol_fields[OF prog,
     unfolded protocol_fields_preserving_def, rule_format, OF out]
@@ -37,8 +27,8 @@ lemma fs_controlled_degree_header_replay:
     and degree: "\<And>as. controlled_ro_program qd (degree_stage A as)"
     and croots: "\<And>dg i bs. hash_only_ro qc (composition_fri_root_stage A dg i bs)"
     and cfinal: "\<And>dg bs. hash_only_ro qcf (composition_final_stage A dg bs)"
-    and out: "Some(((fr,rs,bs,tf,as),dg,crs,cbs,cv),t)\<in>set_dist
-      (execute (ro_commitment_prefix A) s)"
+    and out: "Some(((fr,rs,bs,tf,as),dg,crs,cbs,cv),t)\<in>set_pmf
+      ((ro_commitment_prefix A) s)"
     and guard: "to_nat dg\<le>maxDegree"
     and ext: "t\<le>base"
   shows "wp (protocol_absorb_read \<bind> (\<lambda>fr.
@@ -53,15 +43,15 @@ lemma fs_controlled_degree_header_replay:
     wp (K fr (zip bs rs) tf as dg (zip cbs crs) cv) Q (ro_replay_state base t rest)"
 proof -
   obtain h d dr c f where
-    header: "Some((fr,rs,bs,tf,as),h)\<in>set_dist(execute (ro_header_prefix A) s)"
-    and dout: "Some(dg,d)\<in>set_dist(execute (degree_stage A as) h)"
-    and drec: "Some((),dr)\<in>set_dist(execute (ro_record_staged_message dg) d)"
-    and chain: "Some((crs,cbs),c)\<in>set_dist
-      (execute (ro_staged_composition_fri_program A dg 0 (ceil_log(to_nat dg+1)) []) dr)"
-    and fout: "Some(cv,f)\<in>set_dist(execute (composition_final_stage A dg cbs) c)"
-    and frec: "Some((),t)\<in>set_dist(execute (ro_record_staged_message cv) f)"
+    header: "Some((fr,rs,bs,tf,as),h)\<in>set_pmf((ro_header_prefix A) s)"
+    and dout: "Some(dg,d)\<in>set_pmf((degree_stage A as) h)"
+    and drec: "Some((),dr)\<in>set_pmf((ro_record_staged_message dg) d)"
+    and chain: "Some((crs,cbs),c)\<in>set_pmf
+      ((ro_staged_composition_fri_program A dg 0 (ceil_log(to_nat dg+1)) []) dr)"
+    and fout: "Some(cv,f)\<in>set_pmf((composition_final_stage A dg cbs) c)"
+    and frec: "Some((),t)\<in>set_pmf((ro_record_staged_message cv) f)"
     using out unfolding ro_commitment_prefix_def
-    by (auto simp: assert_def throw_no_outcome elim!: set_dist_bindE split: prod.splits if_splits)
+    by (auto simp: assert_def throw_no_outcome elim!: set_pmf_bindE split: prod.splits if_splits)
   have fb: "f\<le>base"
     using ro_record_staged_message_absorb_lookup_state[OF frec] ext by (meson hash_ext_trans)
   have cf: "c\<le>f" using hash_only_ro_extends[OF cfinal] fout
@@ -158,7 +148,7 @@ lemma fs_actual_query_suffix_irrelevant:
     (simp add: fs_query_schedule_read_count enough)
 
 lemma fs_sliced_query_chunks:
-  assumes out: "Some(chunks,t)\<in>set_dist(execute (ro_checked_staged_query_program
+  assumes out: "Some(chunks,t)\<in>set_pmf((ro_checked_staged_query_program
     (A\<lparr>query_opening_stage:=\<lambda>j _. return(take L(drop(j*L) source))\<rparr>)
     trs crs i n) s)"
   shows "chunks=fs_query_chunks L n (drop(i*L) source)"
@@ -168,7 +158,7 @@ proof (induction n arbitrary: i chunks s)
 next
   case (Suc n)
   obtain cs w where
-    tail: "Some(cs,t)\<in>set_dist(execute (ro_checked_staged_query_program
+    tail: "Some(cs,t)\<in>set_pmf((ro_checked_staged_query_program
       (A\<lparr>query_opening_stage:=\<lambda>j _. return(take L(drop(j*L) source))\<rparr>)
       trs crs (Suc i) n) w)"
     and chunks: "chunks=take L(drop(i*L)source)#cs"
@@ -218,34 +208,33 @@ proof -
       (simp_all add: tr co[simplified] sel lens assert_def depth[simplified]
         sm_bind_assoc fs_throw_bind fs_throw_after)
 qed
+
 lemma fs_write_fri_length:
-  assumes out: "Some(bs,t)\<in>set_dist(execute(fs_header_write_fri recv rs) s)"
+  assumes out: "Some(bs,t)\<in>set_pmf((fs_header_write_fri recv rs) s)"
   shows "length bs=length rs"
   using out
-  by (induction rs arbitrary: s bs) (auto elim!: set_dist_bindE)
+  by (induction rs arbitrary: s bs) (auto elim!: set_pmf_bindE)
 
 lemma fs_guarded_prefix_outcome:
   assumes lens: "length rs=ceil_log clength" "length supplied=length spec"
     "length crs=ceil_log(to_nat dg+1)"
-    and out: "Some(prefix,t)\<in>set_dist(execute
-      (ro_commitment_prefix(fs_header_callbacks A fr rs tf supplied dg crs cf)) s)"
+    and out: "Some(prefix,t)\<in>set_pmf((ro_commitment_prefix(fs_header_callbacks A fr rs tf supplied dg crs cf)) s)"
   obtains bs cbs where
     "prefix=((fr,rs,bs,tf,supplied),dg,crs,cbs,cf)"
     "length bs=length rs" "length cbs=length crs" "to_nat dg\<le>maxDegree"
 proof -
   obtain bs cbs s1 s2 s3 s4 where
-    tr: "Some(bs,s2)\<in>set_dist(execute(fs_header_write_fri receive_trace_fri_challenge rs) s1)"
-    and co: "Some(cbs,s4)\<in>set_dist(execute(fs_header_write_fri receive_composition_fri_challenge crs) s3)"
+    tr: "Some(bs,s2)\<in>set_pmf((fs_header_write_fri receive_trace_fri_challenge rs) s1)"
+    and co: "Some(cbs,s4)\<in>set_pmf((fs_header_write_fri receive_composition_fri_challenge crs) s3)"
     and eq: "prefix=((fr,rs,bs,tf,supplied),dg,crs,cbs,cf)"
     and guard: "to_nat dg\<le>maxDegree"
     using out unfolding fs_guarded_prefix_expansion[OF lens] fs_header_guarded_alphas_def
-    by (auto simp: assert_def throw_no_outcome elim!: set_dist_bindE split: if_splits)
+    by (auto simp: assert_def throw_no_outcome elim!: set_pmf_bindE split: if_splits)
   show thesis by (rule that[OF eq fs_write_fri_length[OF tr] fs_write_fri_length[OF co] guard])
 qed
 
 lemma fs_checked_query_word_count:
-  assumes out: "Some(chunks,t)\<in>set_dist(execute
-    (ro_checked_staged_query_program A trs crs i n) s)"
+  assumes out: "Some(chunks,t)\<in>set_pmf((ro_checked_staged_query_program A trs crs i n) s)"
   shows "length(List.concat chunks)=n*verifier_query_round_transcript_length 0 trs crs"
   using out
 proof (induction n arbitrary: i chunks s)
@@ -254,8 +243,7 @@ next
   case (Suc n)
   obtain raw chunk cs w where
     guard: "verifier_query_round_chunk (index(to_nat raw)) trs crs chunk"
-    and tail: "Some(cs,t)\<in>set_dist(execute
-      (ro_checked_staged_query_program A trs crs (Suc i) n) w)"
+    and tail: "Some(cs,t)\<in>set_pmf((ro_checked_staged_query_program A trs crs (Suc i) n) w)"
     and chunks: "chunks=chunk#cs"
     by (rule ro_checked_staged_query_program_Suc_outcomeE[OF Suc.prems])
       (rule that; assumption)
@@ -278,7 +266,7 @@ lemma fs_sliced_query_reset_transcript:
   by (simp add: fs_query_driver_reset_wp)
 
 lemma fs_sliced_query_replay_suffix:
-  assumes out: "Some(chunks,t)\<in>set_dist(execute (ro_checked_staged_query_program
+  assumes out: "Some(chunks,t)\<in>set_pmf((ro_checked_staged_query_program
     (A\<lparr>query_opening_stage:=\<lambda>j _. return(take
       (verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl))
       (drop(j*verifier_query_round_transcript_length 0 (map snd ffl) (map snd cfl))source))\<rparr>)
@@ -301,6 +289,6 @@ proof -
     by (simp add: concat)
 qed
 
-
 end
+
 end

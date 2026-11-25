@@ -1,18 +1,13 @@
-(* Title: Stark/FS_Query_Phase_Scan.thy
-   License: BSD-3-Clause *)
+(*  Title:      FS_Query_Phase_Scan.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
 
 theory FS_Query_Phase_Scan
-  imports FS_Query_Round_Prescan
+  imports
+  "Stark.FS_Query_Round_Prescan"
 begin
-
-section \<open>Ordered read and counted-query pre-scanning\<close>
-
-text \<open>A proof-side event schedule records transcript reads as True and counted
-  query draws as False. Its hash-only scan carries the absorption cursor and
-  query counter explicitly, while preserving the channel fields. Absorptions and
-  counted queries remain in chronological order; only other domain-separated
-  hash operations commute with them. Cached keys and output collisions are allowed.
-  This layer adds no attacker interface, oracle assumption or public premise.\<close>
 
 context soundness
 begin
@@ -25,10 +20,6 @@ where
     (hash (TranscriptAbsorb cursor x) \<bind> (\<lambda>a. fs_phase_scan es xs a qc))"
 | "fs_phase_scan (False#es) xs cursor qc =
     (hash (QueryIndexChallenge qc cursor) \<bind> (\<lambda>_. fs_phase_scan es xs cursor (Suc qc)))"
-
-text \<open>This classification concerns the existing verifier programs, not the
-  adversary. Hash continuations can depend on all earlier answers. Their keys
-  must be separated from both tags scanned by this proof-side schedule.\<close>
 
 inductive fs_phase_program :: "bool list \<Rightarrow> ('a,'f protocol_channel) state_monad \<Rightarrow> bool"
 where
@@ -46,7 +37,7 @@ where
 lemma fs_phase_scan_const:
   "wp (fs_phase_scan es xs cursor qc) (\<lambda>_. c) s = c"
   by (induction es xs cursor qc arbitrary: s rule: fs_phase_scan.induct)
-    (simp_all add: wp_bind wp_hash wp_return fs_expect_const)
+    (simp_all add: wp_bind wp_hash wp_return nn_integral_const)
 
 lemma fs_phase_scan_transport:
   fixes f :: "'f protocol_channel \<Rightarrow> 'f protocol_channel"
@@ -80,7 +71,7 @@ lemma fs_phase_scan_fields:
 
 lemma fs_phase_scan_outcome:
   fixes s t :: "'f protocol_channel"
-  assumes out: "Some(x,t)\<in>set_dist(execute (fs_phase_scan es xs cursor qc) s)"
+  assumes out: "Some(x,t)\<in>set_pmf((fs_phase_scan es xs cursor qc) s)"
   shows "s\<le>t" "s\<lparr>HashMap:=HashMap t\<rparr>=t"
 proof -
   show "s\<le>t"
@@ -107,27 +98,22 @@ proof -
   let ?f = "\<lambda>t. t\<lparr>PState:=cursor,PTranscript:=xs\<rparr>"
   let ?post = "\<lambda>out. case out of None \<Rightarrow> F None
     | Some(z,t) \<Rightarrow> wp (k x) F (?f t)"
-  have move: "wp (?scan \<bind> (\<lambda>_. protocol_absorb_read \<bind> k)) F s = wp ?scan ?post s"
-  proof (simp only: wp_bind, rule fs_wp_cong_on_support)
-    fix out assume out: "out\<in>set_dist(execute ?scan s)"
-    show "(case out of None \<Rightarrow> F None | Some(z,t) \<Rightarrow>
-      wp protocol_absorb_read (\<lambda>r. case r of None \<Rightarrow> F None
-        | Some(y,u) \<Rightarrow> wp (k y) F u) t) = ?post out"
-    proof (cases out)
-      case None then show ?thesis by simp
-    next
-      case (Some zt)
-      obtain z t where zt: "zt=(z,t)" by (cases zt) auto
-      have outcome: "Some(z,t)\<in>set_dist(execute ?scan s)" using out Some zt by simp
-      note props=fs_phase_scan_outcome[OF outcome]
-      have fields: "PState t=PState s" "PTranscript t=PTranscript s"
-        using arg_cong[OF props(2), of PState] arg_cong[OF props(2), of PTranscript]
-        by simp_all
-      have lookup: "fmlookup (HashMap t) (TranscriptAbsorb (PState t) x)=Some cursor"
-        using hash_extension_lookup[OF known props(1)] fields(1) by simp
-      show ?thesis using Some zt fs_absorb_read_known[OF _ lookup] tr fields(2) by simp
-    qed
+  have cached: "wp (protocol_absorb_read \<bind> k) F t = wp (k x) F (?f t)"
+    if outcome: "Some(z,t)\<in>set_pmf(?scan s)" for z t
+  proof -
+    note props=fs_phase_scan_outcome[OF outcome]
+    have fields: "PState t=PState s" "PTranscript t=PTranscript s"
+      using arg_cong[OF props(2), of PState] arg_cong[OF props(2), of PTranscript]
+      by simp_all
+    have lookup: "fmlookup (HashMap t) (TranscriptAbsorb (PState t) x)=Some cursor"
+      using hash_extension_lookup[OF known props(1)] fields(1) by simp
+    show ?thesis using fs_absorb_read_known[OF _ lookup] tr fields(2)
+      by (simp add: wp_bind)
   qed
+  have move: "wp (?scan \<bind> (\<lambda>_. protocol_absorb_read \<bind> k)) F s = wp ?scan ?post s"
+    unfolding wp_bind
+    by (rule fs_wp_cong_on_support)
+      (auto split: option.splits prod.splits intro: cached[unfolded wp_bind])
   have transport: "wp (?scan \<bind> (\<lambda>_. k x)) F (?f s) = wp ?scan ?post s"
     unfolding wp_bind
     using fs_phase_scan_transport[where f="?f" and es=es and xs=ys and cursor=c and qc=qc and s=s
@@ -148,28 +134,22 @@ proof -
   let ?f = "\<lambda>t. t\<lparr>PQueryCounter:=Suc(PQueryCounter t)\<rparr>"
   let ?post = "\<lambda>out. case out of None \<Rightarrow> F None
     | Some(z,t) \<Rightarrow> wp (k a) F (?f t)"
-  have move: "wp (?scan \<bind> (\<lambda>_. receive_query_index_challenge \<bind> k)) F s = wp ?scan ?post s"
-  proof (simp only: wp_bind, rule fs_wp_cong_on_support)
-    fix out assume out: "out\<in>set_dist(execute ?scan s)"
-    show "(case out of None \<Rightarrow> F None | Some(z,t) \<Rightarrow>
-      wp receive_query_index_challenge (\<lambda>r. case r of None \<Rightarrow> F None
-        | Some(y,u) \<Rightarrow> wp (k y) F u) t) = ?post out"
-    proof (cases out)
-      case None then show ?thesis by simp
-    next
-      case (Some zt)
-      obtain z t where zt: "zt=(z,t)" by (cases zt) auto
-      have outcome: "Some(z,t)\<in>set_dist(execute ?scan s)" using out Some zt by simp
-      note props=fs_phase_scan_outcome[OF outcome]
-      have fields: "PState t=PState s" "PQueryCounter t=PQueryCounter s"
-        using arg_cong[OF props(2), of PState] arg_cong[OF props(2), of PQueryCounter]
-        by simp_all
-      have lookup: "fmlookup (HashMap t)
-        (QueryIndexChallenge (PQueryCounter t) (PState t))=Some a"
-        using hash_extension_lookup[OF known props(1)] fields by simp
-      show ?thesis using Some zt fs_query_receive_known[OF lookup] by simp
-    qed
+  have cached: "wp (receive_query_index_challenge \<bind> k) F t = wp (k a) F (?f t)"
+    if outcome: "Some(z,t)\<in>set_pmf(?scan s)" for z t
+  proof -
+    note props=fs_phase_scan_outcome[OF outcome]
+    have fields: "PState t=PState s" "PQueryCounter t=PQueryCounter s"
+      using arg_cong[OF props(2), of PState] arg_cong[OF props(2), of PQueryCounter]
+      by simp_all
+    have lookup: "fmlookup (HashMap t)
+      (QueryIndexChallenge (PQueryCounter t) (PState t))=Some a"
+      using hash_extension_lookup[OF known props(1)] fields by simp
+    show ?thesis using fs_query_receive_known[OF lookup] by (simp add: wp_bind)
   qed
+  have move: "wp (?scan \<bind> (\<lambda>_. receive_query_index_challenge \<bind> k)) F s = wp ?scan ?post s"
+    unfolding wp_bind
+    by (rule fs_wp_cong_on_support)
+      (auto split: option.splits prod.splits intro: cached[unfolded wp_bind])
   have transport: "wp (?scan \<bind> (\<lambda>_. k a)) F (?f s) = wp ?scan ?post s"
     unfolding wp_bind
     using fs_phase_scan_transport[where f="?f" and es=es and xs=xs and cursor=c and qc=qc and s=s
@@ -183,35 +163,22 @@ lemma fs_phase_empty_read:
   assumes nil: "PTranscript s=[]"
   shows "wp (fs_phase_scan es xs c qc \<bind> (\<lambda>_. protocol_absorb_read \<bind> k)) F s = F None"
 proof -
-  have eq: "wp (fs_phase_scan es xs c qc \<bind> (\<lambda>_. protocol_absorb_read \<bind> k)) F s =
-    wp (fs_phase_scan es xs c qc) (\<lambda>_. F None) s"
-  proof (simp only: wp_bind, rule fs_wp_cong_on_support)
-    fix out assume out: "out\<in>set_dist(execute (fs_phase_scan es xs c qc) s)"
-    show "(case out of None \<Rightarrow> F None | Some(z,t) \<Rightarrow>
-      wp protocol_absorb_read (\<lambda>r. case r of None \<Rightarrow> F None
-        | Some(x,u) \<Rightarrow> wp (k x) F u) t) = F None"
-    proof (cases out)
-      case None then show ?thesis by simp
-    next
-      case (Some zt)
-      obtain z t where zt: "zt=(z,t)" by (cases zt) auto
-      have outcome: "Some(z,t)\<in>set_dist(execute (fs_phase_scan es xs c qc) s)"
-        using out Some zt by simp
-      have tr: "PTranscript t=[]"
-        using arg_cong[OF fs_phase_scan_outcome(2)[OF outcome], of PTranscript] nil by simp
-      show ?thesis using Some zt tr
-        by (simp add: protocol_absorb_read_def wp_bind wp_get wp_throw assert_def)
-    qed
+  let ?scan = "fs_phase_scan es xs c qc"
+  have empty: "wp (protocol_absorb_read \<bind> k) F t = F None"
+    if outcome: "Some(z,t)\<in>set_pmf(?scan s)" for z t
+  proof -
+    have tr: "PTranscript t=[]"
+      using arg_cong[OF fs_phase_scan_outcome(2)[OF outcome], of PTranscript] nil by simp
+    show ?thesis using tr
+      by (simp add: protocol_absorb_read_def wp_bind wp_get assert_def)
   qed
-  show ?thesis using eq by (simp add: fs_phase_scan_const)
+  have "wp (?scan \<bind> (\<lambda>_. protocol_absorb_read \<bind> k)) F s =
+    wp ?scan (\<lambda>_. F None) s"
+    unfolding wp_bind
+    by (rule fs_wp_cong_on_support)
+      (auto split: option.splits prod.splits intro: empty[unfolded wp_bind])
+  then show ?thesis by (simp add: fs_phase_scan_const)
 qed
-
-subsection \<open>Failure-sensitive schedule invariance\<close>
-
-text \<open>Every successful execution performs the scheduled reads and counted
-  query draws. Failed executions may stop earlier. The scanner is total even on
-  a short transcript; extra work on a subsequently failing branch is unobserved
-  in the original option-valued state monad. No failed probability mass is lost.\<close>
 
 lemma fs_phase_invariant:
   assumes "fs_phase_program es m"
@@ -292,8 +259,6 @@ next
     by (simp add: wp_bind wp_hash)
 qed
 
-subsection \<open>Compositional program classification\<close>
-
 lemma fs_phase_bind:
   assumes "fs_phase_program es m" "\<And>x. fs_phase_program ds (k x)"
   shows "fs_phase_program (es@ds) (m \<bind> k)"
@@ -362,4 +327,5 @@ next
 qed
 
 end
+
 end

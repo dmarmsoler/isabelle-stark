@@ -1,4 +1,4 @@
-(*  Title:      Stark/Square_Sequence_192_RO_Query_Verifier.thy
+(*  Title:      Square_Sequence_192_RO_Query_Verifier.thy
     Author:     Diego Marmsoler
     Maintainer: Diego Marmsoler
     License:    BSD-3-Clause
@@ -28,11 +28,11 @@ interpretation p: prover combine field_generator_192 field_generator_192 64 1024
 
 lemma square_ro_actual_query_checks_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>u"
-    and opened: "Some (chunk,t)\<in>set_dist (execute (square_ro_query_opening a z raw) u)"
-    and recorded: "Some ((),v)\<in>set_dist (execute (s.ro_record_staged_messages chunk) t)"
+    and opened: "Some (chunk,t)\<in>set_pmf ((square_ro_query_opening a z raw) u)"
+    and recorded: "Some ((),v)\<in>set_pmf ((s.ro_record_staged_messages chunk) t)"
     and extension: "v\<le>start"
     and cursor: "PState start=PState t"
     and transcript: "PTranscript start=chunk@rest"
@@ -127,12 +127,12 @@ qed
 
 lemma square_ro_actual_query_round_wp:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>before"
-    and query: "Some (raw,u)\<in>set_dist (execute s.receive_query_index_challenge before)"
-    and opened: "Some (chunk,t)\<in>set_dist (execute (square_ro_query_opening a z raw) u)"
-    and recorded: "Some ((),v)\<in>set_dist (execute (s.ro_record_staged_messages chunk) t)"
+    and query: "Some (raw,u)\<in>set_pmf (s.receive_query_index_challenge before)"
+    and opened: "Some (chunk,t)\<in>set_pmf ((square_ro_query_opening a z raw) u)"
+    and recorded: "Some ((),v)\<in>set_pmf ((s.ro_record_staged_messages chunk) t)"
     and extension: "v\<le>start"
     and cursor: "PState start=PState before"
     and counter: "PQueryCounter start=PQueryCounter before"
@@ -172,30 +172,19 @@ qed
 
 lemma square_ro_actual_query_round_no_failure:
   assumes endpoint: "z=a^(2^1023)"
-    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_dist
-      (execute (s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
+    and prefix: "Some (((fr,trs,tbs,tf,as),dg,crs,cbs,cv),sent)\<in>set_pmf
+      ((s.ro_commitment_prefix (square_ro_commitment_callbacks a z)) s.adversary_initial_state)"
     and ext: "sent\<le>before"
-    and query: "Some (raw,u)\<in>set_dist (execute s.receive_query_index_challenge before)"
-    and opened: "Some (chunk,t)\<in>set_dist (execute (square_ro_query_opening a z raw) u)"
-    and recorded: "Some ((),v)\<in>set_dist (execute (s.ro_record_staged_messages chunk) t)"
+    and query: "Some (raw,u)\<in>set_pmf (s.receive_query_index_challenge before)"
+    and opened: "Some (chunk,t)\<in>set_pmf ((square_ro_query_opening a z raw) u)"
+    and recorded: "Some ((),v)\<in>set_pmf ((s.ro_record_staged_messages chunk) t)"
     and extension: "v\<le>start"
     and cursor: "PState start=PState before"
     and counter: "PQueryCounter start=PQueryCounter before"
     and transcript: "PTranscript start=chunk@rest"
-  shows "None\<notin>dom (dist (execute
-    (s.ro_verifier_query_round_program fr (zip tbs trs) tf as (zip cbs crs) cv) start))"
-proof -
-  let ?m = "s.ro_verifier_query_round_program fr (zip tbs trs) tf as (zip cbs crs) cv"
-  have zero: "wp_event ?m (\<lambda>out. out=None) start=0"
-    unfolding wp_event_def by (simp add: square_ro_actual_query_round_wp[OF assms])
-  show ?thesis
-  proof
-    assume bad: "None\<in>dom (dist (execute ?m start))"
-    have pos: "0<wp_event ?m (\<lambda>out. out=None) start"
-      by (rule s.wp_event_pos_of_support) (use bad in \<open>simp_all add: set_dist_def\<close>)
-    show False using zero pos by simp
-  qed
-qed
+  shows "None\<notin>set_pmf ((s.ro_verifier_query_round_program fr (zip tbs trs) tf as (zip cbs crs) cv) start)"
+  by (rule s.ro_replay_wp_no_failure)
+    (rule square_ro_actual_query_round_wp[OF assms])
 
 
 end

@@ -1,5 +1,12 @@
+(*  Title:      Soundness_FRI_RO_Actual_Query_Trace_Composition_Boundary.thy
+    Author:     Diego Marmsoler
+    Maintainer: Diego Marmsoler
+    License:    BSD-3-Clause
+*)
+
 theory Soundness_FRI_RO_Actual_Query_Trace_Composition_Boundary
-  imports Soundness_FRI_RO_Actual_Query_Composition_Candidate
+  imports
+  "Stark.Soundness_FRI_Sampled_Interface" "Stark.Soundness_FRI_First_Root_RO_Actual_Query_Classification" "Stark.Soundness_FRI_RO_Actual_Query_Composition_Candidate"
 begin
 
 context soundness
@@ -57,35 +64,10 @@ lemma trace_composition_accepted_indices_subset:
     "trace_composition_accepted_indices original candidate composition as \<subseteq>
       query_agreement_indices candidate composition as \<union>
       trace_power_boundary_indices original candidate"
-proof
-  fix idx
-  assume idx_in:
-    "idx \<in> trace_composition_accepted_indices
-      original candidate composition as"
-  have base:
-      "idx \<in> trace_table_base_agreement_indices original candidate"
-    and consistent: "query_consistent_at original composition as idx"
-    using idx_in unfolding trace_composition_accepted_indices_def by auto
-  show
-    "idx \<in> query_agreement_indices candidate composition as \<union>
-      trace_power_boundary_indices original candidate"
-  proof (cases "idx \<in> trace_power_boundary_indices original candidate")
-    case True
-    then show ?thesis by simp
-  next
-    case False
-    have candidate_consistent:
-        "query_consistent_at candidate composition as idx"
-      by (rule query_consistent_at_transfer_outside_trace_power_boundary[
-            OF lengths base False consistent])
-    have idx_sample: "idx \<in> query_sample_space"
-      using base unfolding trace_table_base_agreement_indices_def by simp
-    have "idx \<in> query_agreement_indices candidate composition as"
-      using idx_sample candidate_consistent
-      unfolding query_agreement_indices_def by simp
-    then show ?thesis by simp
-  qed
-qed
+  using query_consistent_at_transfer_outside_trace_power_boundary[OF lengths]
+  unfolding trace_composition_accepted_indices_def query_agreement_indices_def
+    trace_table_base_agreement_indices_def
+  by blast
 
 lemma trace_power_boundary_indices_subset_shift_union:
   "trace_power_boundary_indices original candidate \<subseteq>
@@ -93,61 +75,24 @@ lemma trace_power_boundary_indices_subset_shift_union:
       {idx \<in> trace_table_base_agreement_indices original candidate.
         original ! (idx + k * scale) \<noteq>
           candidate ! (idx + k * scale)})"
-  proof
+proof (rule subsetI)
   fix idx
   assume boundary: "idx \<in> trace_power_boundary_indices original candidate"
-  have base:
-      "idx \<in> trace_table_base_agreement_indices original candidate"
-    and maps_ne:
-      "map ((!) original) (powers_scaled idx) \<noteq>
-        map ((!) candidate) (powers_scaled idx)"
-    using boundary unfolding trace_power_boundary_indices_def by auto
-  have exists_shift:
-      "\<exists>k < powers.
-        original ! (idx + k * scale) \<noteq>
-          candidate ! (idx + k * scale)"
-  proof (rule ccontr)
-    assume
-      "\<not> (\<exists>k<powers.
-        original ! (idx + k * scale) \<noteq>
-          candidate ! (idx + k * scale))"
-    then have pointwise:
-        "\<forall>k < powers.
-          original ! (idx + k * scale) =
-            candidate ! (idx + k * scale)"
-      by simp
-    have
-        "map ((!) original) (powers_scaled idx) =
-          map ((!) candidate) (powers_scaled idx)"
-      unfolding powers_scaled_def
-      using pointwise by auto
-    then show False using maps_ne by contradiction
-  qed
-  then obtain k where k_lt: "k < powers"
-    and value_ne:
-      "original ! (idx + k * scale) \<noteq>
-        candidate ! (idx + k * scale)"
-    by blast
-  have k_nonzero: "k \<noteq> 0"
-  proof
-    assume "k = 0"
-    then have
-        "original ! idx \<noteq> candidate ! idx"
-      using value_ne by simp
-    moreover have
-        "original ! idx = candidate ! idx"
-      using base unfolding trace_table_base_agreement_indices_def by simp
-    ultimately show False by contradiction
-  qed
-  have k_in: "k \<in> {1..<powers}"
-    using k_lt k_nonzero by simp
-  show
-    "idx \<in>
-      (\<Union>k \<in> {1..<powers}.
-        {idx \<in> trace_table_base_agreement_indices original candidate.
-          original ! (idx + k * scale) \<noteq>
-            candidate ! (idx + k * scale)})"
-    using k_in base value_ne by blast
+  have base: "idx \<in> trace_table_base_agreement_indices original candidate"
+    using boundary unfolding trace_power_boundary_indices_def by simp
+  obtain x where x_in: "x \<in> set (powers_scaled idx)"
+    and different: "original ! x \<noteq> candidate ! x"
+    using boundary unfolding trace_power_boundary_indices_def
+    by auto
+  then obtain k where k: "k < powers" and x: "x = idx + k * scale"
+    unfolding powers_scaled_def by auto
+  have nonzero: "k \<noteq> 0"
+    using base different x unfolding trace_table_base_agreement_indices_def
+    by (cases k) auto
+  show "idx \<in> (\<Union>k \<in> {1..<powers}.
+      {idx \<in> trace_table_base_agreement_indices original candidate.
+        original ! (idx + k * scale) \<noteq> candidate ! (idx + k * scale)})"
+    using base k nonzero different x by auto
 qed
 
 lemma trace_power_boundary_shift_card_bound:
@@ -316,16 +261,9 @@ lemma trace_composition_accepted_indices_card_le_base_agreement:
   "card (trace_composition_accepted_indices
       original candidate composition as) \<le>
     card (trace_table_base_agreement_indices original candidate)"
-proof -
-  have subset:
-      "trace_composition_accepted_indices original candidate composition as \<subseteq>
-        trace_table_base_agreement_indices original candidate"
-    unfolding trace_composition_accepted_indices_def by auto
-  have finite:
-      "finite (trace_table_base_agreement_indices original candidate)"
-    unfolding trace_table_base_agreement_indices_def by simp
-  show ?thesis by (rule card_mono[OF finite subset])
-qed
+  by (rule card_mono)
+    (auto simp: trace_composition_accepted_indices_def
+      trace_table_base_agreement_indices_def)
 
 lemma trace_composition_accepted_indices_card_bound_semantic:
   assumes lengths: "length original = length candidate"
@@ -343,36 +281,19 @@ lemma trace_composition_accepted_indices_card_bound_semantic:
             card (trace_table_base_agreement_indices original candidate)) +
             k * scale))"
 proof -
-  let ?accepted =
-    "trace_composition_accepted_indices original candidate composition as"
-  let ?agreement = "query_agreement_indices candidate composition as"
-  let ?boundary = "trace_power_boundary_indices original candidate"
-  have union_subset: "?accepted \<subseteq> ?agreement \<union> ?boundary"
-    by (rule trace_composition_accepted_indices_subset[OF lengths])
-  have finite_agreement: "finite ?agreement"
-    unfolding query_agreement_indices_def query_sample_space_def by simp
-  have finite_boundary: "finite ?boundary"
-    by (rule finite_subset[
-          OF trace_power_boundary_indices_subset_query_sample_space
-            finite_query_sample_space])
-  have finite_union: "finite (?agreement \<union> ?boundary)"
-    using finite_agreement finite_boundary by simp
-  have "card ?accepted \<le> card (?agreement \<union> ?boundary)"
-    by (rule card_mono[OF finite_union union_subset])
-  also have "... \<le> card ?agreement + card ?boundary"
-    by (rule card_Un_le)
-  also have "... \<le>
-      query_agreement_bound +
-        (\<Sum>k \<in> {1..<powers}.
-          ((query_sample_space_size -
-            card (trace_table_base_agreement_indices original candidate)) +
-            k * scale))"
-    by (rule add_mono)
-      (rule query_agreement_indices_card_bound[
-        OF trace_low composition_low not_all],
-       rule trace_power_boundary_indices_card_bound[
-        where original=original and candidate=candidate])
-  finally show ?thesis .
+  have count:
+      "card (trace_composition_accepted_indices original candidate composition as) \<le>
+        card (query_agreement_indices candidate composition as) +
+        card (trace_power_boundary_indices original candidate)"
+    by (rule order_trans[OF card_mono[
+      OF _ trace_composition_accepted_indices_subset[OF lengths]] card_Un_le])
+      (auto simp: query_agreement_indices_def query_sample_space_def intro:
+        finite_subset[OF trace_power_boundary_indices_subset_query_sample_space
+          finite_query_sample_space])
+  show ?thesis
+    by (rule order_trans[OF count add_mono[
+      OF query_agreement_indices_card_bound[OF trace_low composition_low not_all]
+        trace_power_boundary_indices_card_bound]])
 qed
 
 lemma trace_composition_accepted_indices_card_bound:
@@ -386,93 +307,19 @@ lemma trace_composition_accepted_indices_card_bound:
     "card (trace_composition_accepted_indices
         original candidate composition as) \<le>
       trace_composition_query_index_bound"
-  proof -
-  let ?accepted =
-    "trace_composition_accepted_indices original candidate composition as"
-  let ?A = "trace_table_base_agreement_indices original candidate"
-  let ?tail = "\<Sum>k \<in> {1..<powers}. k * scale"
-  have accepted_le_A: "card ?accepted \<le> card ?A"
-    by (rule trace_composition_accepted_indices_card_le_base_agreement)
-  have A_subset: "?A \<subseteq> query_sample_space"
-    unfolding trace_table_base_agreement_indices_def by auto
-  have A_le_space: "card ?A \<le> query_sample_space_size"
-  proof -
-    have "card ?A \<le> card query_sample_space"
-      by (rule card_mono[OF finite_query_sample_space A_subset])
-    then show ?thesis by simp
-  qed
-  have accepted_semantic:
-      "card ?accepted \<le>
-        query_agreement_bound +
-          (\<Sum>k \<in> {1..<powers}.
-            ((query_sample_space_size - card ?A) + k * scale))"
-    by (rule trace_composition_accepted_indices_card_bound_semantic[
-          OF lengths trace_low composition_low not_all])
-  have sum_eq:
-      "(\<Sum>k \<in> {1..<powers}.
-          ((query_sample_space_size - card ?A) + k * scale)) =
-        (powers - 1) * (query_sample_space_size - card ?A) + ?tail"
-    by (simp add: sum.distrib mult.commute)
-  have accepted_upper:
-      "card ?accepted \<le>
-        query_agreement_bound +
-          (powers - 1) * (query_sample_space_size - card ?A) + ?tail"
-    using accepted_semantic sum_eq by simp
-  have sub_add:
-      "query_sample_space_size - card ?A + card ?A =
+proof -
+  have space:
+      "card (trace_table_base_agreement_indices original candidate) \<le>
         query_sample_space_size"
-    using A_le_space by simp
-  have powers_eq: "powers = (powers - 1) + 1"
-    using powers_pos by arith
-  have multiplied_base:
-      "(powers - 1) * card ?accepted \<le> (powers - 1) * card ?A"
-    using accepted_le_A by (rule mult_le_mono2)
-  have partition:
-      "(powers - 1) * card ?A +
-        (powers - 1) * (query_sample_space_size - card ?A) =
-       (powers - 1) * query_sample_space_size"
-  proof -
-    have
-      "(powers - 1) * card ?A +
-          (powers - 1) * (query_sample_space_size - card ?A) =
-        (powers - 1) *
-          (card ?A + (query_sample_space_size - card ?A))"
-      by (simp add: distrib_left)
-    also have "... = (powers - 1) * query_sample_space_size"
-      using sub_add by (simp add: add.commute)
-    finally show ?thesis .
-  qed
-  have weighted:
-      "powers * card ?accepted \<le>
-        query_agreement_bound +
-          (powers - 1) * query_sample_space_size + ?tail"
-  proof -
-    have components:
-      "(powers - 1) * card ?accepted + card ?accepted \<le>
-        (powers - 1) * card ?A +
-          (query_agreement_bound +
-            (powers - 1) * (query_sample_space_size - card ?A) + ?tail)"
-      by (rule add_mono[OF multiplied_base accepted_upper])
-    have left_eq:
-        "powers * card ?accepted =
-          (powers - 1) * card ?accepted + card ?accepted"
-      using powers_eq by (metis distrib_right mult_1_left)
-    have right_eq:
-        "(powers - 1) * card ?A +
-          (query_agreement_bound +
-            (powers - 1) * (query_sample_space_size - card ?A) + ?tail) =
-         query_agreement_bound +
-          (powers - 1) * query_sample_space_size + ?tail"
-      using partition by arith
-    show ?thesis
-      using components left_eq right_eq by simp
-  qed
+    using card_mono[OF finite_query_sample_space,
+      where A="trace_table_base_agreement_indices original candidate"]
+    by (auto simp: trace_table_base_agreement_indices_def)
   show ?thesis
     unfolding trace_composition_query_index_bound_def
-    using powers_pos weighted
-    by (simp add: less_eq_div_iff_mult_less_eq mult.commute)
+    by (rule nat_averaged_complement_bound[where t="\<lambda>k. k*scale",
+      OF powers_pos trace_composition_accepted_indices_card_le_base_agreement space
+        trace_composition_accepted_indices_card_bound_semantic[OF lengths trace_low composition_low not_all]])
 qed
-
 
 definition query_index_lists_over
 where
@@ -521,15 +368,14 @@ lemma
     and builder_out:
       "Some ((((prefix, prefix_state), data, query_start, raws, query_states),
           attacker_state)) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
+        set_pmf
+          ((ro_checked_staged_transcript_program_with_first_root_and_query_witnesses
               A)
             adversary_initial_state)"
     and verifier_out:
       "Some (results, final_state) \<in>
-        set_dist
-          (execute ro_verify_monad
+        set_pmf
+          (ro_verify_monad
             (verifier_state_from_adversary attacker_state
               (staged_proof_transcript data)))"
     and clean: "\<not> hash_map_output_collision final_state"
@@ -589,14 +435,13 @@ lemma
   obtain head_data query_chunks prefix_final where
     prefix_out:
       "Some ((prefix, prefix_state), prefix_final) \<in>
-        set_dist
-          (execute (ro_staged_first_trace_fri_root_prefix_program A)
+        set_pmf
+          ((ro_staged_first_trace_fri_root_prefix_program A)
             adversary_initial_state)"
     and after_out:
       "Some (head_data, query_start) \<in>
-        set_dist
-          (execute
-            (ro_checked_staged_after_first_trace_fri_root_prefix_program A prefix)
+        set_pmf
+          ((ro_checked_staged_after_first_trace_fri_root_prefix_program A prefix)
             prefix_final)"
     and data_eq:
       "data = head_data\<lparr>staged_query_chunks := query_chunks\<rparr>"
@@ -775,6 +620,6 @@ proof -
     by (rule power_mono[OF indices_bound]) simp
 qed
 
-
 end
+
 end
